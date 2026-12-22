@@ -95,7 +95,7 @@ def test_whats_due_follows_the_profile_zone(tmp_path):
               "submissions": {"submitted": False}, "html_url": "/courses/1/assignments/5"}]
     def handler(request):
         if request.url.path.endswith("/courses"):
-            return httpx.Response(200, json=[{"id": 1, "name": "Math", "course_code": "21-127"}])
+            return httpx.Response(200, json=[{"id": 1, "name": "Math", "course_code": "81-403"}])
         return httpx.Response(200, json=items)
     canvas = CanvasClient("t", "https://canvas.test", transport=httpx.MockTransport(handler))
     w = Workspace(Brain(tmp_path / "brain"), canvas=canvas, settings=tmp_path / "settings.json")

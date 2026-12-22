@@ -37,11 +37,11 @@ class Fake:
         self.calls["labels"] += 1
         if self.fail:
             raise self.fail
-        return {1: "21-127 Concepts of Mathematics"}
+        return {1: "81-403 Foundations of Logic"}
 
     def upcoming(self, days=14):
         self.calls["upcoming"] += 1
-        return [{"course_id": 1, "course": "21-127", "title": f"Quiz 18 ({days}d)", "type": "assignment",
+        return [{"course_id": 1, "course": "81-403", "title": f"Quiz 18 ({days}d)", "type": "assignment",
                  "due": "2026-11-02T16:00:00Z", "submitted": False, "url": "u"}]
 
 
@@ -53,7 +53,7 @@ def cached(fake=None, folder=None, secret="token:a", clock=None):
 def test_class_list_is_reused_for_a_day_then_asked_again():
     clock = Clock()
     fake, canvas = cached(clock=clock)
-    assert canvas.course_labels() == {1: "21-127 Concepts of Mathematics"}   # int keys survive the JSON round trip
+    assert canvas.course_labels() == {1: "81-403 Foundations of Logic"}   # int keys survive the JSON round trip
     canvas.course_labels()
     assert fake.calls["labels"] == 1
     clock.now += COURSES_SECONDS + 1
@@ -120,14 +120,14 @@ def test_cache_files_are_private():
 
 
 def fake_canvas(counts, modified="2026-08-20T00:00:00Z"):
-    """A Canvas whose 21-127 syllabus PDF (file 7) is linked from the front page, counting PDF downloads."""
+    """A Canvas whose 81-403 syllabus PDF (file 7) is linked from the front page, counting PDF downloads."""
     def handler(request):
         path = request.url.path
         if request.url.host == "files.test":
             counts["pdf"] += 1
             return httpx.Response(200, content=SYLLABUS_PDF, headers={"content-type": "application/pdf"})
         if path == "/api/v1/courses":
-            return httpx.Response(200, json=[{"id": 1, "name": "Concepts of Mathematics", "course_code": "21-127"}])
+            return httpx.Response(200, json=[{"id": 1, "name": "Foundations of Logic", "course_code": "81-403"}])
         if path.endswith("/front_page"):
             return httpx.Response(200, json={"body": '<a href="https://canvas.test/courses/1/files/7">Syllabus</a>'})
         if path.startswith("/api/v1/files/"):

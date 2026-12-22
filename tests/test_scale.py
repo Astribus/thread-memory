@@ -18,7 +18,7 @@ def make_brain(root: Path, n: int, seed: int = 7) -> Brain:
     brain = Brain(root)
     made = []                                          # (path without .md, title)
     for i in range(n):
-        folder = rng.choice(["classes/21-127", "classes/21-241", "work", "people", "ideas"])
+        folder = rng.choice(["classes/81-403", "classes/82-516", "work", "people", "ideas"])
         title = f"Note {i} {rng.choice(['exam', 'meeting', 'idea', 'plan'])}"
         links = [f"[[{t}]]" if rng.random() < 0.4 else f"[[{p}|{t}]]"            # by title (Obsidian) or by path
                  for p, t in rng.sample(made, min(len(made), rng.randint(0, 4)))]
@@ -110,8 +110,8 @@ def test_list_memory_summarises_a_big_memory_and_lists_one_folder_in_full(tmp_pa
     assert "Too many to list" not in small.tree()
     big = make_brain(tmp_path / "b", TREE_FULL_LIMIT + 40)
     out = big.tree()
-    assert "Too many to list" in out and len(out) < 5000 and "classes/21-127/" in out
-    folder = big.tree("classes/21-127")
+    assert "Too many to list" in out and len(out) < 5000 and "classes/81-403/" in out
+    folder = big.tree("classes/81-403")
     assert "Too many" not in folder and ".md" in folder
 
 

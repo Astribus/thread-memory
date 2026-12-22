@@ -1971,10 +1971,10 @@ function daysLeft(iso) { const t = new Date(); t.setHours(0, 0, 0, 0); return Ma
 function leftChip(n) { return n <= 0 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} days`; }
 const fmtDay = iso => localDate(iso).toLocaleDateString(undefined, { weekday: "short" });
 const fmtDate = iso => localDate(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-// "21241 Matrices…" → "21-241"
+// "82516 Matrices…" → "82-516"
 const courseShort = c => {
   const m = c.match(/^\s*([0-9]{2})-?([0-9]{3})((-[A-Z0-9]+)?)/);
-  if (m && m[3]) return c.trim().split(/\s+/)[0];   // keep section codes like 99101-DC
+  if (m && m[3]) return c.trim().split(/\s+/)[0];   // keep section codes like 89101-DC
   // No course number: use the full name.
   return m ? `${m[1]}-${m[2]}` : c.trim();
 };

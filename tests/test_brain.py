@@ -14,17 +14,17 @@ def test_new_brain_gets_a_blank_profile_with_no_one_else_s_rules(brain):
 
 
 def test_remember_then_search(brain):
-    brain.remember("15-122 exam", "Midterm 1 is Oct 14 in DH 2210", folder="classes/15-122")
-    hits = brain.search("when is my 15-122 midterm")
-    assert hits[0]["path"] == "classes/15-122/15-122-exam.md"
+    brain.remember("84-731 exam", "Midterm 1 is Oct 14 in Room B204", folder="classes/84-731")
+    hits = brain.search("when is my 84-731 midterm")
+    assert hits[0]["path"] == "classes/84-731/84-731-exam.md"
     assert "Oct 14" in hits[0]["snippet"]
 
 
 def test_remember_same_title_appends(brain):
-    brain.remember("Goals", "Ship Thread V1")
-    brain.remember("Goals", "Talk to 10 students")
+    brain.remember("Goals", "Finish a sample project")
+    brain.remember("Goals", "Review three sample reports")
     text = brain.read("inbox/goals.md")
-    assert "Ship Thread V1" in text and "Talk to 10 students" in text
+    assert "Finish a sample project" in text and "Review three sample reports" in text
 
 
 def test_folder_cannot_escape_brain(brain, tmp_path):
@@ -63,12 +63,12 @@ def test_new_chats_get_the_saving_rule_that_matches_the_users_choice(tmp_path):
 
 def test_a_class_never_splits_into_two_folders_whichever_name_comes_first(tmp_path):
     brain = Brain(tmp_path)
-    brain.remember("Office hours", "Thu 3pm", folder="classes/36-200")   # short name first
-    brain.write("Upcoming deadlines", "- HW 7", folder="classes/36-200 Reasoning with Data")   # full Canvas name later
+    brain.remember("Office hours", "Thu 3pm", folder="classes/83-624")   # short name first
+    brain.write("Upcoming deadlines", "- HW 7", folder="classes/83-624 Applied Probability")   # full Canvas name later
     classes = sorted(p.name for p in (tmp_path / "classes").iterdir() if p.is_dir())
-    assert classes == ["36-200"]
+    assert classes == ["83-624"]
     brain2 = Brain(tmp_path / "b2")
-    brain2.write("Upcoming deadlines", "- Exam 2", folder="classes/21241 Matrices and Linear Transformations")
-    brain2.remember("Exam 2 plan", "ch 3-4", folder="classes/21-241")
-    assert sorted(p.name for p in (tmp_path / "b2" / "classes").iterdir() if p.is_dir()) == ["21241-matrices-and-linear-transformations"]
-    assert brain2.class_slug("21-241 Matrices and Linear Transformations") == "21241-matrices-and-linear-transformations"
+    brain2.write("Upcoming deadlines", "- Exam 2", folder="classes/82516 Matrix Methods")
+    brain2.remember("Exam 2 plan", "ch 3-4", folder="classes/82-516")
+    assert sorted(p.name for p in (tmp_path / "b2" / "classes").iterdir() if p.is_dir()) == ["82516-matrix-methods"]
+    assert brain2.class_slug("82-516 Matrix Methods") == "82516-matrix-methods"

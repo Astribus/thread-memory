@@ -269,7 +269,7 @@ class CanvasClient:
         return self._get_all("/courses", {"enrollment_state": "active"})
 
     def course_labels(self) -> dict[int, str]:
-        """Course id -> "21-127 Concepts of Mathematics", so folders keep the course number."""
+        """Course id -> "81-403 Foundations of Logic", so folders keep the course number."""
         labels = {}
         for course in self.courses():
             name, code = course.get("name", ""), course.get("course_code", "")

@@ -20,7 +20,7 @@ def online(tmp_path):
     store = AuthStore(tmp_path / "accounts.json")
     workspaces = Workspaces(tmp_path / "data")
     sam = store.create_user(SAM, PASSWORD)
-    workspaces.get(sam).brain.remember("Exam 1 weak spots", "contingency tables", folder="classes/36200")
+    workspaces.get(sam).brain.remember("Exam 1 weak spots", "contingency tables", folder="classes/83624")
     app = build_online_app(store, PUBLIC, workspaces)
     with TestClient(app, base_url=PUBLIC) as client:
         client.store, client.workspaces, client.app_ = store, workspaces, app

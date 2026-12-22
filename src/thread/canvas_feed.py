@@ -132,7 +132,7 @@ def parse_events(text: str) -> list[dict]:
     return events
 
 
-COURSE_IN_SUMMARY = re.compile(r"^(.*?)\s*\[([^\]]+)\]\s*$")   # "Homework 3 [21127 Concepts of Mathematics]"
+COURSE_IN_SUMMARY = re.compile(r"^(.*?)\s*\[([^\]]+)\]\s*$")   # "Homework 3 [81403 Foundations of Logic]"
 
 
 def _course_id(label: str) -> int:

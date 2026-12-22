@@ -50,7 +50,7 @@ FRIENDLY_FOLDERS = {"fingerprint": "What my AI learned"}
 
 
 def slugify(text: str) -> str:
-    """Turn a title like 'CS 15-122: Week 3!' into a safe name like 'cs-15-122-week-3'."""
+    """Turn a title like 'CS 84-731: Week 3!' into a safe name like 'cs-84-731-week-3'."""
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     if not slug:
         raise ValueError(f"Can't make a file name out of {text!r}")
@@ -82,13 +82,13 @@ class Brain:
         return sorted(out, key=lambda r: Path(r).parts)
 
     def _parts(self, folder: str) -> list[tuple[str, str]]:
-        """'classes/36200 Reasoning with Data' -> [('classes', 'classes'), ('36200 Reasoning with Data', '36200-...')].
+        """'classes/83624 Applied Probability' -> [('classes', 'classes'), ('83624 Applied Probability', '83624-...')].
         Each part is slugified, so '..' or '/etc' can't escape the brain."""
         parts = [(p.strip(), slugify(p)) for p in folder.split("/") if re.search(r"[A-Za-z0-9]", p)]
         return self._reuse_existing(parts) or [("inbox", "inbox")]
 
     def _reuse_existing(self, parts: list[tuple[str, str]]) -> list[tuple[str, str]]:
-        """If 'classes/21-241' doesn't exist but 'classes/21241-matrices-...' does, use that one,
+        """If 'classes/82-516' doesn't exist but 'classes/82516-matrices-...' does, use that one,
         so the same class never ends up split across two folders."""
         def compact(text: str) -> str:
             return re.sub(r"[^a-z0-9]", "", text)
@@ -96,7 +96,7 @@ class Brain:
         current, result = self.root, []
         for label, slug in parts:
             if not (current / slug).is_dir() and current.is_dir():
-                # Folders match on course number, whichever name is longer ("36-200" vs "36-200 Reasoning with Data").
+                # Folders match on course number, whichever name is longer ("83-624" vs "83-624 Applied Probability").
                 want = compact(slug)
                 matches = [d.name for d in current.iterdir() if d.is_dir() and (
                     compact(d.name).startswith(want)
