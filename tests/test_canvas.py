@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 
 import httpx
 
@@ -6,25 +7,25 @@ from thread.brain import Brain
 from thread.canvas import CanvasClient
 
 PLANNER_PAGE_1 = [
-    {"plannable_type": "assignment", "context_name": "Concepts of Mathematics", "course_id": 1,
+    {"plannable_type": "assignment", "context_name": "Foundations of Logic", "course_id": 1,
      "plannable": {"title": "Quiz 12", "due_at": "2026-10-01T16:00:00Z"},
      "submissions": {"submitted": False}, "html_url": "/courses/1/assignments/9"},
-    {"plannable_type": "announcement", "context_name": "Concepts of Mathematics", "course_id": 1,
+    {"plannable_type": "announcement", "context_name": "Foundations of Logic", "course_id": 1,
      "plannable": {"title": "Office hours moved"}, "html_url": "/courses/1/announcements/3"},
 ]
 PLANNER_PAGE_2 = [
-    {"plannable_type": "quiz", "context_name": "Reasoning with Data", "course_id": 2,
+    {"plannable_type": "quiz", "context_name": "Applied Probability", "course_id": 2,
      "plannable": {"title": "Exam 1", "due_at": "2026-09-28T13:00:00Z"},
      "submissions": False, "html_url": "/courses/2/quizzes/4"},
 ]
-COURSES = [{"id": 1, "name": "Concepts of Mathematics", "course_code": "21-127"},
-           {"id": 2, "name": "Reasoning with Data", "course_code": "36-200"},
-           {"id": 3, "name": "Safer Scotties Anti-Hazing Training 2026", "course_code": "SAFER"},
-           {"id": 4, "name": "99101-DC Core@CMU F26", "course_code": "99101-DC F26"}]
+COURSES = [{"id": 1, "name": "Foundations of Logic", "course_code": "81-403"},
+           {"id": 2, "name": "Applied Probability", "course_code": "83-624"},
+           {"id": 3, "name": "Campus Safety Training 2026", "course_code": "SAFER"},
+           {"id": 4, "name": "89101-DC First-Year Seminar F26", "course_code": "89101-DC F26"}]
 
 
 def test_course_code_not_repeated_when_already_in_name():
-    assert fake_canvas().course_labels()[4] == "99101-DC Core@CMU F26"
+    assert fake_canvas().course_labels()[4] == "89101-DC First-Year Seminar F26"
 
 
 def fake_canvas(status: int = 200):
@@ -53,25 +54,26 @@ def call(server, tool):
     return str(asyncio.run(server.call_tool(tool, {})))
 
 
-def test_sync_uses_course_numbers_and_skips_classes_with_nothing_due(tmp_path):
+def test_sync_uses_course_numbers_and_skips_classes_with_nothing_due(tmp_path, monkeypatch):
+    monkeypatch.setattr("thread.server._now", lambda: datetime(2026, 9, 1, tzinfo=timezone.utc))   # before the fake Canvas due dates
     from thread.server import build_server
 
     brain = Brain(tmp_path)
     call(build_server(brain, fake_canvas()), "sync_canvas")
-    note = brain.read("classes/21-127-concepts-of-mathematics/upcoming-deadlines.md")
+    note = brain.read("classes/81-403-foundations-of-logic/upcoming-deadlines.md")
     assert "Quiz 12" in note and "canvas" in note
-    assert not (tmp_path / "classes/safer-anti-hazing-training-2026").exists()
+    assert not (tmp_path / "classes/safer-campus-safety-training-2026").exists()
     assert sorted(p.name for p in (tmp_path / "classes").iterdir() if p.is_dir()) == [
-        "21-127-concepts-of-mathematics", "36-200-reasoning-with-data"]
+        "81-403-foundations-of-logic", "83-624-applied-probability"]
 
 
 def test_class_that_had_a_note_gets_cleared_when_work_is_done(tmp_path):
     from thread.server import build_server
 
     brain = Brain(tmp_path)
-    brain.write("Upcoming deadlines", "- old quiz", folder="classes/SAFER Safer Scotties Anti-Hazing Training 2026")
+    brain.write("Upcoming deadlines", "- old quiz", folder="classes/SAFER Campus Safety Training 2026")
     call(build_server(brain, fake_canvas()), "sync_canvas")
-    note = brain.read("classes/safer-safer-scotties-anti-hazing-training-2026/upcoming-deadlines.md")
+    note = brain.read("classes/safer-campus-safety-training-2026/upcoming-deadlines.md")
     assert "old quiz" not in note and "Nothing due" in note
 
 
@@ -84,7 +86,7 @@ def test_expired_token_gives_instructions_not_a_crash(tmp_path):
 
 # ---- times in the student's zone, an exam filter, submitted work hidden ----
 SEMESTER = [
-    {"plannable_type": "assignment", "context_name": "Core@CMU", "course_id": 4,
+    {"plannable_type": "assignment", "context_name": "First-Year Seminar", "course_id": 4,
      "plannable": {"title": "Reflection 3", "due_at": "2026-10-22T03:59:00Z"},   # 11:59 PM Oct 21 in Pittsburgh
      "submissions": {"submitted": True}, "html_url": "/courses/4/assignments/1"},
     {"plannable_type": "assignment", "context_name": "Matrices", "course_id": 5,
@@ -99,8 +101,8 @@ SEMESTER = [
 def semester_canvas():
     def handler(request):
         if request.url.path.endswith("/courses"):
-            return httpx.Response(200, json=[{"id": 4, "name": "99101-DC Core@CMU F26", "course_code": "99101"},
-                                             {"id": 5, "name": "Matrices and Linear Transformations", "course_code": "21-241"}])
+            return httpx.Response(200, json=[{"id": 4, "name": "89101-DC First-Year Seminar F26", "course_code": "89101"},
+                                             {"id": 5, "name": "Matrix Methods", "course_code": "82-516"}])
         return httpx.Response(200, json=SEMESTER)
     return CanvasClient("t", "https://canvas.test", transport=httpx.MockTransport(handler))
 
@@ -131,7 +133,8 @@ def test_unknown_zone_is_rejected_and_unset_falls_back(tmp_path):
     assert Workspace(Brain(tmp_path / "b2")).timezone() is None      # laptop: the computer's own zone
 
 
-def test_whats_due_hides_submitted_and_filters_exams(tmp_path):
+def test_whats_due_hides_submitted_and_filters_exams(tmp_path, monkeypatch):
+    monkeypatch.setattr("thread.server._now", lambda: datetime(2026, 9, 1, tzinfo=timezone.utc))   # before the fake Canvas due dates
     from thread.server import build_server
     canvas = semester_canvas()
     server = build_server(Brain(tmp_path), canvas)

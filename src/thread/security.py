@@ -14,6 +14,8 @@ import secrets
 from starlette.requests import Request
 
 SCRIPT_TAG = re.compile(rb"<script(?=[\s>])")
+PRIVATE_PATHS = ("/api/", "/backup/", "/mcp", "/token", "/login", "/signin", "/signup", "/join/", "/authorize",
+                 "/register", "/revoke", "/google/")
 
 
 def client_ip(request: Request) -> str:
@@ -68,6 +70,10 @@ class SecurityHeaders:
             ]
             if self.https:
                 extra.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
+            # Account data (notes, chats, tokens, exports) must never sit in a browser or proxy cache.
+            # Routes that set their own policy (the map's ETag'd graph, hashed static files) keep it.
+            if path.startswith(PRIVATE_PATHS):
+                extra.append((b"cache-control", b"no-store"))
             return headers + [(k, v) for k, v in extra if k not in names]
 
         async def wrapped(message):

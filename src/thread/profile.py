@@ -28,7 +28,7 @@ ABOUT = [   # (key, me.md label, form placeholder)
     ("school", "School", "e.g. Carnegie Mellon University"),
     ("year", "Year", "e.g. First-year"),
     ("major", "Major", "e.g. Data Science + AI"),
-    ("classes", "Classes this semester", "e.g. 21-127, 21-241, 36-200"),
+    ("classes", "Classes this semester", "e.g. MATH 201, CS 150, STAT 220"),
     ("location", "Where I live", "e.g. Pittsburgh"),
     # IANA zone name; used for every displayed deadline and event time.
     ("timezone", "Time zone", "Choose your time zone"),

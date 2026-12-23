@@ -11,8 +11,13 @@ from html.parser import HTMLParser
 
 import httpx
 
-DEFAULT_BASE_URL = "https://canvas.cmu.edu"
+# The school's Canvas address. Set THREAD_CANVAS_URL (laptop or server default) or, online, each person's
+# own in Settings; Thread also uses the address of a connected calendar feed. The fallback is the school
+# Thread was first built for.
+FALLBACK_BASE_URL = "https://canvas.cmu.edu"
+DEFAULT_BASE_URL = os.environ.get("THREAD_CANVAS_URL", "").strip().rstrip("/") or FALLBACK_BASE_URL
 KEYCHAIN_SERVICE = "thread-canvas"
+MAX_REDIRECTS = 5
 
 # httpx logs every request at INFO.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -36,6 +41,10 @@ FILE_LINK = re.compile(r"/(?:api/v1/)?(?:courses/\d+/)?files/(\d+)")
 WORK_TYPES = {"assignment", "quiz", "discussion_topic", "wiki_page", "sub_assignment"}
 
 
+class FileTooBig(Exception):
+    """A download went past its size limit."""
+
+
 def load_token() -> str | None:
     """CANVAS_TOKEN env var wins (handy for tests); otherwise read the macOS Keychain."""
     if token := os.environ.get("CANVAS_TOKEN"):
@@ -52,6 +61,23 @@ def load_token() -> str | None:
 
 class CanvasAuthError(Exception):
     """The token was rejected (expired, revoked, or wrong)."""
+
+
+def canvas_base_url(raw: str, check_host: bool = True) -> str:
+    """'canvas.school.edu' or 'https://canvas.school.edu/courses' -> 'https://canvas.school.edu'.
+    Online, the host must be public (a person's own address must never point the server at its own network)."""
+    from urllib.parse import urlparse
+    from thread import netsafe
+    raw = raw.strip()
+    if not raw:
+        raise ValueError("Type your school's Canvas address, like canvas.yourschool.edu.")
+    parts = urlparse(raw if "://" in raw else "https://" + raw)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        raise ValueError("Use your school's Canvas address, like canvas.yourschool.edu (https only).")
+    url = f"https://{parts.hostname}" + (f":{parts.port}" if parts.port else "")
+    if check_host:
+        netsafe.check_public_url(url)
+    return url
 
 
 class _Text(HTMLParser):
@@ -110,14 +136,26 @@ class CanvasClient:
     def __init__(self, token: str, base_url: str = DEFAULT_BASE_URL,
                  transport: httpx.BaseTransport | None = None):
         self.base_url = base_url.rstrip("/")
-        # File downloads follow signed links to other hosts, so they use a client without the token.
-        self.files = httpx.Client(transport=transport, timeout=30, follow_redirects=True)
+        # File downloads follow signed links to other hosts, so they use a client without the token, and
+        # follow redirects one hop at a time (download) so each hop can be checked.
+        self.files = httpx.Client(transport=transport, timeout=30, follow_redirects=False)
+        self._check_hosts = transport is None   # tests inject a transport with made-up hosts
         self.http = httpx.Client(
             base_url=f"{self.base_url}/api/v1",
             headers={"Authorization": f"Bearer {token}"},
             transport=transport,
             timeout=20,
         )
+
+    def _next_page(self, response) -> str | None:
+        """The Link header's next page, only if it's on this Canvas (the token must never go anywhere else)."""
+        from urllib.parse import urlparse
+        url = response.links.get("next", {}).get("url")
+        if not url:
+            return None
+        if urlparse(url).netloc and urlparse(url).netloc != urlparse(self.base_url).netloc:
+            return None
+        return url
 
     def _get_all(self, path: str, params: dict) -> list[dict]:
         """Canvas splits long lists into pages linked by the Link header; follow them all."""
@@ -130,7 +168,7 @@ class CanvasClient:
                 raise CanvasAuthError(errors[0].get("message", "Canvas rejected the access token."))
             response.raise_for_status()
             items.extend(response.json())
-            url = response.links.get("next", {}).get("url")
+            url = self._next_page(response)
             params = None   # the next URL already has the query
         return items
 
@@ -164,7 +202,7 @@ class CanvasClient:
             response.raise_for_status()
             data = response.json()
             items.extend(data if isinstance(data, list) else [])
-            url = response.links.get("next", {}).get("url")
+            url = self._next_page(response)
             params = None
         return items
 
@@ -256,20 +294,51 @@ class CanvasClient:
                 files.append({"name": name, "skipped": "too big to read"})
                 continue
             try:
-                response = self.files.get(info["url"])
-                response.raise_for_status()
-                text, read, total = pdf_text(response.content)
+                data = self.download(info["url"])
+            except FileTooBig:
+                files.append({"name": name, "skipped": "too big to read"})
+                continue
+            except (httpx.HTTPError, ValueError):   # includes netsafe.UnsafeAddress; skip just this file
+                files.append({"name": name, "skipped": "couldn't be downloaded"})
+                continue
+            try:
+                text, read, total = pdf_text(data)
             except Exception:   # one unreadable PDF shouldn't fail the whole call
                 files.append({"name": name, "skipped": "couldn't be read"})
                 continue
             files.append({"name": name, "text": text, "pages_read": read, "pages_total": total, "key": key})
         return {"page": html_to_text(body), "pages": pages, "files": files}
 
+    def download(self, url: str, limit: int = MAX_PDF_BYTES) -> bytes:
+        """GET a file, following up to MAX_REDIRECTS redirects. The size limit is enforced while reading (a
+        server's Content-Length or Canvas's "size" can be wrong), and every hop must be a public https host."""
+        from urllib.parse import urljoin
+        from thread import netsafe
+        for _ in range(MAX_REDIRECTS + 1):
+            if self._check_hosts:
+                netsafe.check_public_url(url)
+            with self.files.stream("GET", url) as response:
+                if self._check_hosts and not netsafe.connected_address_is_public(response):
+                    raise netsafe.UnsafeAddress("That file is on an address Thread can't reach.")
+                if response.is_redirect:
+                    url = urljoin(url, response.headers.get("location", ""))
+                    continue
+                response.raise_for_status()
+                if int(response.headers.get("content-length") or 0) > limit:
+                    raise FileTooBig()
+                data = bytearray()
+                for chunk in response.iter_bytes():
+                    data += chunk
+                    if len(data) > limit:
+                        raise FileTooBig()
+                return bytes(data)
+        raise httpx.TooManyRedirects("too many redirects", request=None)
+
     def courses(self) -> list[dict]:
         return self._get_all("/courses", {"enrollment_state": "active"})
 
     def course_labels(self) -> dict[int, str]:
-        """Course id -> "21-127 Concepts of Mathematics", so folders keep the course number."""
+        """Course id -> "81-403 Foundations of Logic", so folders keep the course number."""
         labels = {}
         for course in self.courses():
             name, code = course.get("name", ""), course.get("course_code", "")

@@ -39,6 +39,7 @@ async function send(method, url, body) {
   if (!res.ok) {
     const err = new Error(data.error || "Something went wrong");
     err.reauth = !!data.reauth; err.field = data.field;   // reauth: server wants step-up first
+    err.status = res.status;
     throw err;
   }
   return data;
@@ -1238,12 +1239,13 @@ async function activate(id, { edit = false } = {}) {
   recordNav();
 }
 
-let currentText = "";
+let currentText = "", noteVersion = null;
 async function showNote(id, edit = false) {
   const res = await fetch("/api/note?id=" + encodeURIComponent(id));
   if (!res.ok) { $("note-body").innerHTML = `<p class="missing">This note doesn't exist anymore.</p>`; return; }
   const note = await res.json();
   currentText = note.text;
+  noteVersion = note.version;   // sent back on save, so a change made meanwhile isn't overwritten
   const parts = id.split("/");
   const isFolderNote = parts.length > 1 && parts.at(-1) === parts.at(-2);
   const folders = parts.slice(0, isFolderNote ? -2 : -1);
@@ -1320,7 +1322,16 @@ function autosize() { editor.style.height = "auto"; editor.style.height = editor
 editor.addEventListener("input", () => { dirty = true; $("note-status").textContent = "Unsaved"; autosize(); });
 async function saveIfDirty() {
   if (!editing || !dirty || active === "map") return;
-  await send("PUT", "/api/note", { id: active, text: noteParts.head + editor.value.replace(/\s+$/, "") + noteParts.foot });
+  try {
+    const saved = await send("PUT", "/api/note", { id: active, version: noteVersion,
+                                                   text: noteParts.head + editor.value.replace(/\s+$/, "") + noteParts.foot });
+    noteVersion = saved.version;
+  } catch (err) {
+    if (err.status !== 409) throw err;
+    $("note-status").textContent = "Not saved";
+    toast("This note changed while you were editing (maybe an AI saved to it). Your text is still here: copy it, then reopen the note.");
+    return;
+  }
   dirty = false;
   $("note-status").textContent = "Saved";
   lastJson = "";   // force the next poll to refresh links
@@ -1457,7 +1468,7 @@ async function loadChats() {
   try { data = await (await fetch("/api/chats")).json(); } catch { return; }
   $("chats-unavailable").hidden = data.available;
   $("chats-unavailable").textContent = data.error || "";
-  $("chat-setup").hidden = !data.available || (data.has_key && data.chats.length > 0);
+  $("chat-setup").hidden = !data.available;   // also holds "Turn off chat backup"
   if (data.days) $("chat-days").textContent = data.days;
   const list = $("chat-list");
   list.hidden = false;
@@ -1487,9 +1498,23 @@ $("chat-list").addEventListener("click", async e => {
   $("me-view").scrollTop = 0;
 });
 $("chat-back").onclick = () => loadChats();
+$("chat-delete").onclick = async () => {
+  const key = $("chat-download").href.split("/api/chats/")[1]?.split("?")[0];
+  if (!key) return;
+  try { await send("DELETE", "/api/chats/" + key, {}); toast("Deleted. Thread won't back up this chat again."); loadChats(); }
+  catch (err) { toast(err.message); }
+};
 $("chat-copy").onclick = async () => {
   try { await navigator.clipboard.writeText(chatMarkdown); toast("Copied. Paste it into a new chat to pick up where you left off."); }
   catch { toast("Couldn't copy. Use Download instead."); }
+};
+$("revoke-key").onclick = async () => {
+  try {
+    const r = await send("DELETE", "/api/backup-key", {});
+    toast(r.revoked ? "Chat backup is off. The extension's key no longer works; chats already saved stay until their 10 days are up."
+                    : "Chat backup was already off.");
+    loadChats();
+  } catch (err) { toast(err.message); }
 };
 $("make-key").onclick = async () => {
   try {
@@ -1741,7 +1766,7 @@ $("canvas-form").onsubmit = async e => {
   const msg = $("canvas-msg"), button = e.target.querySelector("button.primary");
   msg.className = "form-msg"; msg.textContent = "Checking with Canvas…"; button.disabled = true;
   try {
-    await send("POST", "/api/canvas", { token: $("canvas-token").value });
+    await send("POST", "/api/canvas", { token: $("canvas-token").value, url: $("canvas-url").value });
     dueChanged();
     $("canvas-token").value = ""; meData.canvas = true; renderCanvas();
     toast("Canvas is connected.");
@@ -1971,10 +1996,10 @@ function daysLeft(iso) { const t = new Date(); t.setHours(0, 0, 0, 0); return Ma
 function leftChip(n) { return n <= 0 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} days`; }
 const fmtDay = iso => localDate(iso).toLocaleDateString(undefined, { weekday: "short" });
 const fmtDate = iso => localDate(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-// "21241 Matrices…" → "21-241"
+// "82516 Matrices…" → "82-516"
 const courseShort = c => {
   const m = c.match(/^\s*([0-9]{2})-?([0-9]{3})((-[A-Z0-9]+)?)/);
-  if (m && m[3]) return c.trim().split(/\s+/)[0];   // keep section codes like 99101-DC
+  if (m && m[3]) return c.trim().split(/\s+/)[0];   // keep section codes like 89101-DC
   // No course number: use the full name.
   return m ? `${m[1]}-${m[2]}` : c.trim();
 };
@@ -2365,6 +2390,10 @@ $("signout-others").onclick = async () => {
     renderSecurity();
     toast("Signed out everywhere else. Reconnect Claude or ChatGPT when you next use them.");
   } catch (err) { toast(err.message); }
+};
+$("empty-trash").onclick = async () => {
+  try { const r = await send("POST", "/api/trash/empty", {}); toast(r.deleted ? "Trash emptied for good." : "The trash is already empty."); }
+  catch (err) { toast(err.message); }
 };
 $("export-link").addEventListener("click", async e => {
   if (!meData?.online) return;

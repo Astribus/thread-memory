@@ -28,14 +28,28 @@ def test_resending_a_chat_adds_only_new_messages_and_keeps_scrolled_away_ones(tm
     assert [m["id"] for m in saved["messages"]] == ["m1", "m2", "m3"]
 
 
-def test_a_chat_is_deleted_10_days_after_it_was_first_saved(tmp_path):
+def _stored(box, now):
+    """The one chat file as it is on disk after retention ran at `now`."""
+    import json
+    box.cleanup(now)
+    return json.loads(next(p for p in box.folder.glob("*.json") if not p.name.startswith(".")).read_text())
+
+
+def test_each_message_is_deleted_10_days_after_thread_first_got_it(tmp_path):
     box = ChatBackup(tmp_path)
     start = time.time() - 9.5 * DAY
+    later = time.time()
     box.save(chat([("m1", "user", "hi there")]), now=start)
-    box.save(chat([("m2", "user", "still going")]), now=time.time())     # still being used: clock doesn't reset
-    assert len(box.overview()) == 1 and box.overview()[0]["deletes_in_days"] == 0.5
-    assert box.overview(now=start + 10 * DAY + 1) == []
-    assert not list(tmp_path.glob("*.json"))                              # the file itself is gone
+    box.save(chat([("m1", "user", "hi there"), ("m2", "user", "still going")]), now=later)   # m1's clock doesn't reset
+    assert len(box.overview(now=later)) == 1 and box.overview(now=later)[0]["deletes_in_days"] == 0.5
+    after = start + 10 * DAY + 1
+    assert [m["id"] for m in _stored(box, after)["messages"]] == ["m2"]
+    # The extension re-sends the whole chat; the expired message must not come back with a new 10 days.
+    box.save(chat([("m1", "user", "hi there"), ("m2", "user", "still going")]), now=after + 60)
+    assert [m["id"] for m in _stored(box, after + 60)["messages"]] == ["m2"]
+    assert box.overview(now=later + 10 * DAY + 1) == []
+    assert not [p for p in tmp_path.glob("*.json") if not p.name.startswith(".")]   # the chat file is gone
+    assert "hi there" not in (tmp_path / ".state.json").read_text()       # tombstones are hashes only
 
 
 def test_bad_chats_are_refused(tmp_path):

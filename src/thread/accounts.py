@@ -5,6 +5,7 @@ thread.auth builds the sign-in pages and OAuth server on top of this.
 """
 
 import argparse
+import fcntl
 import hashlib
 import hmac
 import json
@@ -84,30 +85,72 @@ class AuthStore:
         except FileNotFoundError:
             return None
 
+    SECTIONS = ("users", "invites", "clients", "access", "refresh", "sessions", "backup_keys", "used_refresh")
+
+    def _read_disk(self) -> dict:
+        try:
+            data = json.loads(self.path.read_text())
+        except (FileNotFoundError, json.JSONDecodeError):
+            data = {}
+        for key in self.SECTIONS:
+            data.setdefault(key, {})
+        return data
+
     def _load(self) -> None:
         self._stamp = self._file_stamp()
-        try:
-            self._data = json.loads(self.path.read_text())
-        except (FileNotFoundError, json.JSONDecodeError):
-            self._data = {}
-        for key in ("users", "invites", "clients", "access", "refresh", "sessions", "backup_keys", "used_refresh"):
-            self._data.setdefault(key, {})
+        self._data = self._read_disk()
+        self._base = json.loads(json.dumps(self._data))   # what the file held, to tell our changes from theirs
+
+    @staticmethod
+    def _merge(base: dict, ours: dict, theirs: dict) -> dict:
+        """Three-way merge per entry: keep every entry the other process changed, and apply ours on top
+        wherever we changed something (an entry both changed: ours wins)."""
+        merged = {}
+        for section in set(base) | set(ours) | set(theirs):
+            b, o, t = base.get(section, {}), ours.get(section, {}), theirs.get(section, {})
+            if not all(isinstance(x, dict) for x in (b, o, t)):
+                merged[section] = o if o != b else t
+                continue
+            out = dict(t)
+            for key in set(b) | set(o):
+                if o.get(key) != b.get(key):
+                    if key in o:
+                        out[key] = o[key]
+                    else:
+                        out.pop(key, None)
+            merged[section] = out
+        return merged
+
+    def _sync_from_disk(self) -> None:
+        """Another process (thread-admin over `fly ssh`) wrote the file: take its changes without losing ours."""
+        theirs = self._read_disk()
+        self._data.update(self._merge(self._base, self._data, theirs))
+        self._base = json.loads(json.dumps(theirs))
+        self._stamp = self._file_stamp()
 
     @property
     def data(self) -> dict:
-        # The server and `thread-admin` (via `fly ssh`) share this file; reload when it changes on disk
-        # so neither overwrites the other's writes.
+        # The server and `thread-admin` share this file; pick up the other's writes when it changes on disk.
         if self._file_stamp() != self._stamp:
-            self._load()
+            self._sync_from_disk()
         return self._data
 
     def save(self) -> None:
+        """Write atomically, under a file lock, merged with anything another process wrote since we read."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self._data, indent=1))
-        tmp.chmod(0o600)
-        tmp.replace(self.path)
-        self._stamp = self._file_stamp()
+        with open(self.path.with_suffix(".lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                if self._file_stamp() != self._stamp:
+                    self._sync_from_disk()
+                tmp = self.path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(self._data, indent=1))
+                tmp.chmod(0o600)
+                tmp.replace(self.path)
+                self._stamp = self._file_stamp()
+                self._base = json.loads(json.dumps(self._data))
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
 
     # ---- accounts ----
     def user_id(self, email: str) -> str | None:
@@ -305,6 +348,13 @@ class AuthStore:
     def backup_user(self, key: str) -> str | None:
         entry = self.data["backup_keys"].get(_hash_token(key.strip()))
         return entry["user"] if entry and entry["user"] in self.data["users"] else None
+
+    def revoke_backup_key(self, user_id: str) -> bool:
+        """Turn off this account's extension key. Returns whether there was one."""
+        before = len(self.data["backup_keys"])
+        self.data["backup_keys"] = {k: v for k, v in self.data["backup_keys"].items() if v["user"] != user_id}
+        self.save()
+        return len(self.data["backup_keys"]) != before
 
     def has_backup_key(self, user_id: str) -> bool:
         return any(v["user"] == user_id for v in self.data["backup_keys"].values())

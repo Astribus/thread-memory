@@ -5,7 +5,6 @@ THREAD_SUPPORT_EMAIL.
 """
 
 import os
-import os
 from html import escape
 
 DRAFT = "DRAFT, not legal advice. Last updated October 21, 2026."
@@ -67,13 +66,21 @@ individual.</p>
     word for word as examples of how you talk ("My voice"), your saving and privacy choices, your time zone, and
     your class colors.</li>
   <li><b>Chat backups</b> (only if you install Thread's browser extension and turn it on): copies of the ChatGPT
-    and Claude chats you open in that browser, so a chat you delete there can still be found.</li>
+    and Claude chats you open in that browser, so a chat you delete there can still be found. Temporary and
+    incognito chats are skipped, and you can pause the extension at any time.</li>
   <li><b>Connections you choose to add:</b> a Canvas calendar feed link or a Canvas access token, and a Google
     sign-in token plus which calendars to read, so Thread can read your deadlines and add calendar events you ask
     for.</li>
   <li><b>Bug reports and ideas</b> you send (from Settings or through your AI): the message, your account email,
-    and your screen size, window size and browser name. Never your notes.</li>
+    and your screen size, window size and browser name. Never your notes. Anything that looks like a password or
+    key is removed before the report is saved.</li>
 </ul>
+<p>Before saving a note, a chat log or a chat backup, Thread removes text that looks like a password, an API key,
+a sign-in token or a card number. That check matches patterns, so it can miss things: please don't paste secrets
+into your chats. If your privacy setting is <b>strict</b> (the default), Thread also refuses to save notes about
+health, money, family or grades unless you ask it to. That check looks for words, so it can let something
+through or skip a harmless note. Thread can't see your conversations, so it relies on the AI app to say when you
+asked for something to be saved.</p>
 <p>Thread does not use analytics, advertising trackers or third-party cookies. It sets two cookies: one that
 keeps you signed in (7 days) and one that tells your browser which account's display settings to use.</p>
 
@@ -107,15 +114,23 @@ account can't read another's.</p>
 <h2>How long it's kept, and deleting it</h2>
 <ul>
   <li><b>Notes</b> stay until you delete them. Deleted notes go to a trash folder in your account first, so you can
-    undo a mistake.</li>
-  <li><b>Chat backups</b> delete themselves 10 days after they're first saved.</li>
+    undo a mistake. Anything in the trash is deleted for good after 30 days, or right away if you empty it.</li>
+  <li><b>Voice examples</b> ("My voice"): the newest 80 are kept, and older ones are removed as new ones come in.
+    Examples older than about a year stay in the note but no longer shape how AI apps write for you. You can
+    delete any of them.</li>
+  <li><b>Chat backups:</b> each message is deleted 10 days after Thread first receives it, even if the extension
+    sends the chat again later (an edited message counts from when Thread first received that wording). Thread then keeps only a one-way fingerprint of the message (not its text) for a
+    year, so it isn't saved a second time. You can delete a backed-up chat sooner under Me → Chats, and Thread won't
+    back that chat up again. Turning off chat backup stops new copies right away.</li>
   <li><b>Sign-ins</b> expire: browser sessions after 7 days, AI-app access after 1 hour (renewed automatically for
     up to 14 days of use).</li>
-  <li><b>Download everything</b> anytime: Settings → Your data → Download my memory (.zip). It's plain Markdown
-    files you can open anywhere.</li>
+  <li><b>Download everything</b> anytime: Settings → Your data → Download my memory (.zip). It has every note, your
+    chat backups and your settings as plain files you can open anywhere.</li>
   <li><b>Delete your account:</b> email {escape(SUPPORT_EMAIL)} from your account's email address, and your account,
     memory, chat backups and connections are deleted within 30 days (disk snapshots age out 5 days later).</li>
 </ul>
+<p>Deleting something in Thread removes it from Thread only. If an AI app already read it through Thread, that
+copy is covered by the app's own privacy policy and settings, and Thread can't delete it there.</p>
 
 <h2>Security</h2>
 <p>Thread uses HTTPS everywhere, stores passwords and sign-in tokens only as hashes, encrypts your connected

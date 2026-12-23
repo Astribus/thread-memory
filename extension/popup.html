@@ -13,14 +13,17 @@
            background:var(--ink); color:var(--bg); cursor:pointer; }
   #status { margin:16px 0 0; padding-top:14px; border-top:1px solid var(--hair); font-size:13px; }
   .ok { color:var(--good); } .bad { color:var(--bad); }
+  button.quiet { background:transparent; color:var(--ink); border:1px solid var(--hair); margin-top:8px; font-weight:400; }
 </style></head><body>
   <h1>Thread</h1>
-  <p>Keeps a copy of your ChatGPT and Claude chats in your Thread for 10 days.</p>
+  <p>Keeps a copy of your ChatGPT and Claude chats in your Thread for 10 days. Temporary and incognito chats are skipped.</p>
   <label for="thread">Your Thread address</label>
   <input id="thread" placeholder="https://your-thread.fly.dev" spellcheck="false">
   <label for="key">Backup key (Thread → Me → Chats)</label>
   <input id="key" type="password" placeholder="thr_…" spellcheck="false">
   <button id="save">Save</button>
+  <button id="pause" class="quiet" type="button">Pause backup</button>
+  <button id="forget" class="quiet" type="button">Remove the key from this browser</button>
   <div id="status"></div>
   <script src="popup.js"></script>
 </body></html>

@@ -8,6 +8,9 @@ PID=""
 cleanup() { [ -n "$PID" ] && kill "$PID" 2>/dev/null || true; rm -rf "$TMP"; }
 trap cleanup EXIT
 
+# Online Thread refuses to start without an encryption key; make a throwaway one for this preview.
+export THREAD_SECRET_KEY="$(uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+
 EMAIL="preview@thread.test"
 PASS="preview-$(openssl rand -hex 5)"
 INVITE="$(THREAD_CONFIG_DIR="$TMP" uv run python -c "

@@ -67,6 +67,18 @@ Open the printed `/join/<code>` link and pick an email and a password (12+ chara
   `https://<name>.fly.dev/google/callback` as a redirect URI, and upload its JSON to
   `/data/config/google-client.json`. While the consent screen is in Testing, add each user under Test users.
 - **Canvas:** each user pastes their Calendar Feed link (or an access token) under Settings → Connected accounts.
+  With a token, they also type their school's Canvas address. Set `THREAD_CANVAS_URL` in fly.toml `[env]` to give
+  everyone a default.
+
+## Data retention
+
+The server sweeps every account once an hour: chat-backup messages older than 10 days and trash older than 30
+days are deleted, including in accounts nobody signs in to. The numbers live in `src/thread/lifecycle.py`.
+
+## Behind a different proxy
+
+`fly.toml` sets `THREAD_TRUSTED_PROXIES = "*"` because Fly's proxy is the only route to the machine. Anywhere else,
+set it to your reverse proxy's address, or leave the default (`127.0.0.1`).
 
 ## 8. Connect an AI app
 

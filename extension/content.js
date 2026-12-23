@@ -1,9 +1,18 @@
 // Reads the open conversation on chatgpt.com / claude.ai and hands it to the background worker.
 // Reads message content only (never the input box), and sends only after a reply finishes and the chat
 // changed. If the page structure changes, backup stops rather than saving the wrong thing.
+// Temporary / incognito chats are never sent.
 
 const SITE = location.hostname.includes("claude.ai") ? "claude" : "chatgpt";
 const clean = text => (text || "").replace(/​/g, "").trim();
+
+function isPrivateChat() {
+  // ChatGPT's Temporary Chat and Claude's incognito chats are meant to leave no record.
+  const params = new URLSearchParams(location.search);
+  if (params.get("temporary-chat") === "true" || params.has("incognito")) return true;
+  if (SITE === "claude" && location.pathname.includes("/incognito")) return true;
+  return !!document.querySelector('[data-testid*="temporary-chat"], [data-testid*="incognito"]');
+}
 
 function readChatGPT() {
   const section = document.querySelector("section[data-conversation-id]");
@@ -33,15 +42,20 @@ function readClaude() {
   const messages = rows.map(r => {
     const user = r.dataset.perfRow === "human";
     const body = r.querySelector(user ? '[data-testid="user-message"]' : ".font-claude-response");
+    // Claude has no stable message id in the page, only the row's position. Thread hashes id + text, so an
+    // edited message is stored as a new version instead of silently replacing what was saved.
     return { id: "row-" + (r.dataset.index ?? ""), role: user ? "user" : "assistant", text: clean(body?.innerText) };
   }).filter(m => m.id !== "row-");
   return { source: "claude", chat_id: chatId, url: location.href,
            title: document.title.replace(/\s*-\s*Claude$/, ""), messages, busy };
 }
 
-let lastSent = "";
-let timer = null;
-function check() {
+let lastSent = "";     // what Thread confirmed it has
+let timer = null, retryTimer = null, sending = false, failures = 0;
+const RETRY_BASE_MS = 5000, RETRY_MAX_MS = 5 * 60 * 1000;
+
+async function check() {
+  if (sending || isPrivateChat()) return;
   const chat = SITE === "claude" ? readClaude() : readChatGPT();
   if (!chat || chat.busy) return;
   chat.messages = chat.messages.filter(m => m.id && m.text && (m.role === "user" || m.role === "assistant"));
@@ -49,8 +63,21 @@ function check() {
   delete chat.busy;
   const signature = JSON.stringify([chat.chat_id, chat.title, chat.messages]);
   if (signature === lastSent) return;
-  lastSent = signature;
-  chrome.runtime.sendMessage({ type: "backup", chat }).catch(() => {});
+  sending = true;
+  let result;
+  try { result = await chrome.runtime.sendMessage({ type: "backup", chat }); }
+  catch { result = { ok: false, retry: true }; }   // the worker was asleep or reloading
+  finally { sending = false; }
+  if (result?.ok) {
+    lastSent = signature; failures = 0;
+  } else if (result?.retry) {
+    // Exponential backoff: 5 s, 10 s, 20 s ... up to 5 minutes, then keep trying at that pace.
+    failures += 1;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(check, Math.min(RETRY_BASE_MS * 2 ** (failures - 1), RETRY_MAX_MS));
+  } else {
+    lastSent = signature;   // paused, not set up, or refused for good: don't hammer; a change tries again
+  }
 }
 // Debounce: wait for 3 s of no DOM changes.
 new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(check, 3000); })

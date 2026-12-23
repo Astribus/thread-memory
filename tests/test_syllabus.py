@@ -33,15 +33,15 @@ def make_pdf(pages: list[str]) -> bytes:
     return bytes(out)
 
 
-SYLLABUS_PDF = make_pdf(["21-127 SYLLABUS", "Sep 9th Test 1   Sep 23rd Test 2   Oct 28th Test 4"])
-COURSES = [{"id": 1, "name": "Concepts of Mathematics", "course_code": "21-127"},
-           {"id": 2, "name": "Reasoning with Data", "course_code": "36-200"},
-           {"id": 3, "name": "Matrices and Linear Transformations", "course_code": "21-241"},
-           {"id": 4, "name": "Matrix Methods", "course_code": "21-242"}]
+SYLLABUS_PDF = make_pdf(["81-403 SYLLABUS", "Sep 9th Test 1   Sep 23rd Test 2   Oct 28th Test 4"])
+COURSES = [{"id": 1, "name": "Foundations of Logic", "course_code": "81-403"},
+           {"id": 2, "name": "Applied Probability", "course_code": "83-624"},
+           {"id": 3, "name": "Matrix Methods", "course_code": "82-516"},
+           {"id": 4, "name": "Matrix Applications", "course_code": "82-517"}]
 
 
 def fake(syllabus_body="", front="", pages=None, files_status=403, pdf=SYLLABUS_PDF, seen=None):
-    """A fake Canvas. Course 1 links its syllabus PDF (file 7) the way 21-127 does, unless told otherwise."""
+    """A fake Canvas. Course 1 links its syllabus PDF (file 7) the way 81-403 does, unless told otherwise."""
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if seen is not None:
@@ -85,13 +85,13 @@ def test_html_syllabus_becomes_readable_text():
 
 
 def test_html_only_syllabus():
-    out = ask(fake(syllabus_body="<p>Midterm: Wednesday, October 14</p>"), "21-127")
+    out = ask(fake(syllabus_body="<p>Midterm: Wednesday, October 14</p>"), "81-403")
     assert "Syllabus tab" in out and "Midterm: Wednesday, October 14" in out
 
 
-def test_pdf_linked_from_the_front_page_like_21_127_and_token_stays_on_canvas():
+def test_pdf_linked_from_the_front_page_and_token_stays_on_canvas():
     seen = []
-    out = ask(fake(front=FRONT, seen=seen), "21127")             # dashes and spaces don't matter
+    out = ask(fake(front=FRONT, seen=seen), "81403")             # dashes and spaces don't matter
     assert "Syllabus-7.pdf (PDF, 2 pages)" in out and "Oct 28th Test 4" in out
     assert "Syllabus-9" not in out                               # the textbook link isn't read
     assert all(auth is None for host, auth in seen if host == "files.test")   # the token never leaves Canvas
@@ -99,28 +99,28 @@ def test_pdf_linked_from_the_front_page_like_21_127_and_token_stays_on_canvas():
 
 def test_files_hidden_still_works_through_links_and_named_pages():
     pages = {"syllabus": {"title": "Syllabus", "body": '<p>Test 1 is Sep 9.</p><a href="/courses/1/files/7">pdf</a>'}}
-    out = ask(fake(pages=pages, files_status=403), "concepts")
+    out = ask(fake(pages=pages, files_status=403), "foundations")
     assert 'course page "Syllabus"' in out and "Test 1 is Sep 9." in out and "Sep 23rd Test 2" in out
 
 
 def test_files_search_used_when_files_are_visible():
-    assert "Syllabus-8.pdf" in ask(fake(files_status=200), "21-127")
+    assert "Syllabus-8.pdf" in ask(fake(files_status=200), "81-403")
 
 
 def test_no_syllabus_anywhere():
-    out = ask(fake(), "21-127")
-    assert out.count("No syllabus found on Canvas for 21-127 Concepts of Mathematics") == 1
+    out = ask(fake(), "81-403")
+    assert out.count("No syllabus found on Canvas for 81-403 Foundations of Logic") == 1
 
 
 def test_unknown_or_ambiguous_course():
-    assert 'No class matches "15-122"' in ask(fake(), "15-122") and "21-241" in ask(fake(), "15-122")
+    assert 'No class matches "84-731"' in ask(fake(), "84-731") and "82-516" in ask(fake(), "84-731")
     assert "more than one class" in ask(fake(), "matri")
 
 
 def test_bad_token_gives_instructions():
     def handler(request):
         return httpx.Response(401, json={"errors": [{"message": "Invalid access token."}]})
-    out = ask(CanvasClient("x", "https://canvas.test", transport=httpx.MockTransport(handler)), "21-127")
+    out = ask(CanvasClient("x", "https://canvas.test", transport=httpx.MockTransport(handler)), "81-403")
     assert "rejected the access token" in out
 
 
@@ -128,16 +128,16 @@ def test_caps_pages_files_size_and_characters(monkeypatch):
     long_pdf = make_pdf([f"Page {i}" for i in range(1, 41)])
     text, read, total = pdf_text(long_pdf, max_pages=canvas_mod.MAX_PDF_PAGES)
     assert (read, total) == (30, 40) and "Page 30" in text and "Page 31" not in text
-    out = ask(fake(front=FRONT, pdf=long_pdf), "21-127")
+    out = ask(fake(front=FRONT, pdf=long_pdf), "81-403")
     assert "pages 1-30 of 40" in out
     many = "".join(f'<a href="/courses/1/files/{i}">Syllabus part {i}</a>' for i in range(10, 16))
-    assert ask(fake(front=many), "21-127").count("## From Syllabus-") == canvas_mod.MAX_SYLLABUS_FILES
+    assert ask(fake(front=many), "81-403").count("## From Syllabus-") == canvas_mod.MAX_SYLLABUS_FILES
     monkeypatch.setattr(canvas_mod, "MAX_PDF_BYTES", 10)
-    assert "too big to read" in ask(fake(front=FRONT), "21-127")
+    assert "too big to read" in ask(fake(front=FRONT), "81-403")
     big = {"page": "x" * 50_000, "pages": [], "files": []}
-    cut = format_syllabus("21-127", big)
+    cut = format_syllabus("81-403", big)
     assert len(cut) < 31_000 and "Cut at 30,000 characters" in cut
 
 
 def test_broken_pdf_is_skipped_not_fatal():
-    assert "couldn't be read" in ask(fake(front=FRONT, pdf=b"not a pdf"), "21-127")
+    assert "couldn't be read" in ask(fake(front=FRONT, pdf=b"not a pdf"), "81-403")

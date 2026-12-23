@@ -5,7 +5,6 @@ bearer secret and is stored like a token. `FeedCanvas` matches the `CanvasClient
 whats_due and sync_canvas.
 """
 
-import ipaddress
 import re
 import socket
 import zlib
@@ -13,6 +12,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import urlparse
 
 import httpx
+
+from thread.netsafe import connected_address_is_public, public_address
 
 FEED_PATH = re.compile(r"^/feeds/calendars/[A-Za-z0-9_\-]+\.ics$")
 MAX_FEED_BYTES = 5 * 1024 * 1024   # real feeds are a few hundred KB
@@ -42,11 +43,7 @@ def check_feed_url(url: str) -> str:
 
 
 def _public(address: str) -> bool:
-    """Globally routable addresses only (`is_global` also excludes CGNAT and fdaa::/16)."""
-    ip = ipaddress.ip_address(address.split("%")[0])
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-    return ip.is_global and not ip.is_multicast
+    return public_address(address)
 
 
 def fetch_feed(url: str, transport: httpx.BaseTransport | None = None) -> str:
@@ -55,11 +52,8 @@ def fetch_feed(url: str, transport: httpx.BaseTransport | None = None) -> str:
         with httpx.Client(timeout=20, follow_redirects=False, transport=transport) as http:
             with http.stream("GET", url) as response:
                 # Re-check the connected address to defeat DNS rebinding.
-                if transport is None:
-                    stream = response.extensions.get("network_stream")
-                    peer = stream.get_extra_info("server_addr") if stream else None
-                    if not peer or not _public(str(peer[0])):
-                        raise FeedError("That link points somewhere Thread can't reach.")
+                if transport is None and not connected_address_is_public(response):
+                    raise FeedError("That link points somewhere Thread can't reach.")
                 if response.status_code != 200:
                     raise FeedError("Canvas didn't accept that feed link. Copy it again from Canvas → Calendar → Calendar Feed.")
                 data = bytearray()
@@ -132,7 +126,7 @@ def parse_events(text: str) -> list[dict]:
     return events
 
 
-COURSE_IN_SUMMARY = re.compile(r"^(.*?)\s*\[([^\]]+)\]\s*$")   # "Homework 3 [21127 Concepts of Mathematics]"
+COURSE_IN_SUMMARY = re.compile(r"^(.*?)\s*\[([^\]]+)\]\s*$")   # "Homework 3 [81403 Foundations of Logic]"
 
 
 def _course_id(label: str) -> int:

@@ -20,7 +20,7 @@ def online(tmp_path):
     store = AuthStore(tmp_path / "accounts.json")
     workspaces = Workspaces(tmp_path / "data")
     sam = store.create_user(SAM, PASSWORD)
-    workspaces.get(sam).brain.remember("Exam 1 weak spots", "contingency tables", folder="classes/36200")
+    workspaces.get(sam).brain.remember("Exam 1 weak spots", "contingency tables", folder="classes/83624")
     app = build_online_app(store, PUBLIC, workspaces)
     with TestClient(app, base_url=PUBLIC) as client:
         client.store, client.workspaces, client.app_ = store, workspaces, app
@@ -166,7 +166,7 @@ def test_canvas_token_is_per_person_and_checked_first(online, monkeypatch):
     from thread import canvas, home
 
     class Fake:
-        def __init__(self, token):
+        def __init__(self, token, base_url=""):
             self.token = token
 
         def courses(self):
@@ -177,7 +177,7 @@ def test_canvas_token_is_per_person_and_checked_first(online, monkeypatch):
     sign_in(online)
     assert online.get("/api/profile").json()["canvas"] is False
     assert online.post("/api/canvas", json={"token": "bad"}, headers=H).status_code == 400
-    assert online.post("/api/canvas", json={"token": "good-token"}, headers=H).json() == {"canvas": True}
+    assert online.post("/api/canvas", json={"token": "good-token"}, headers=H).json()["canvas"] is True
     sam = online.workspaces.get(online.store.user_id(SAM))
     assert sam.canvas_token() == "good-token" and oct(sam.canvas_token_file.stat().st_mode)[-3:] == "600"
     assert online.get("/api/profile").json()["canvas"] is True
