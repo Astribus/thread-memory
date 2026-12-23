@@ -1,8 +1,8 @@
 """Web UI and JSON API. Local mode: `uv run thread-home`, then open http://127.0.0.1:8765."""
 
 import hashlib
-import io
 import json
+import tempfile
 import re
 import time
 import zipfile
@@ -13,15 +13,16 @@ import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from starlette.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response,
+                                 StreamingResponse)
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from thread import gcal, timezones
 from thread import legal
-from thread.brain import LINK_RE, PRIVACY_LEVELS, SAVING_MODES, Brain, default_root
+from thread.brain import LINK_RE, PRIVACY_LEVELS, SAVING_MODES, Brain, EditConflict, default_root, note_version
 from thread.canvas import CanvasAuthError, CanvasClient
-from thread.chats import RETENTION_DAYS, as_markdown
+from thread.chats import RETENTION_DAYS, QuotaError, as_markdown
 from thread.fingerprint import CATEGORIES, Fingerprint
 from thread.feedback import Feedback, feedback_file
 from thread.workspace import Workspace, Workspaces
@@ -77,7 +78,7 @@ def build_app(brain: Brain | None = None, sessions=None, allowed_origins: set[st
         brain = here(request).brain
         data = await run_in_threadpool(brain.graph)
         tag = f'W/"{brain.graph_version()}"'
-        headers = {"ETag": tag, "Cache-Control": "no-cache"}
+        headers = {"ETag": tag, "Cache-Control": "private, no-cache"}
         if request.headers.get("if-none-match") == tag:
             return Response(status_code=304, headers=headers)
         return JSONResponse(data, headers=headers)
@@ -94,7 +95,7 @@ def build_app(brain: Brain | None = None, sessions=None, allowed_origins: set[st
         for match in LINK_RE.finditer(text):
             target = brain.resolve(match.group(1))
             links[match.group(1).strip()] = target.with_suffix("").as_posix() if target else None
-        return JSONResponse({"id": note_id, "text": text, "links": links})
+        return JSONResponse({"id": note_id, "text": text, "links": links, "version": note_version(text)})
 
     async def tree(request: Request):
         brain = here(request).brain
@@ -106,7 +107,7 @@ def build_app(brain: Brain | None = None, sessions=None, allowed_origins: set[st
         body = await request.json()
         try:
             return JSONResponse(action(body))
-        except FileExistsError as e:
+        except (FileExistsError, EditConflict) as e:
             return JSONResponse({"error": str(e)}, status_code=409)
         except (ValueError, FileNotFoundError, KeyError) as e:
             return JSONResponse({"error": str(e) or "Bad request"}, status_code=400)
@@ -119,7 +120,7 @@ def build_app(brain: Brain | None = None, sessions=None, allowed_origins: set[st
         brain = here(request).brain
         if request.method == "POST":
             return await change(request, lambda b: {"id": brain.create_note(b.get("folder", ""), b["title"])})
-        return await change(request, lambda b: (brain.save(b["id"], b["text"]), {"id": b["id"]})[1])
+        return await change(request, lambda b: {"id": b["id"], "version": brain.save(b["id"], b["text"], b.get("version"))})
 
     async def rename(request: Request):
         brain = here(request).brain
@@ -143,8 +144,8 @@ def build_app(brain: Brain | None = None, sessions=None, allowed_origins: set[st
         brain = w.brain
         if request.method == "PUT":
             return await change(request, lambda b: write_profile(brain, b))
-        learned = [{"category": CATEGORIES[o["category"]][0], "text": o["text"], "times": len(o["seen"]),
-                    "last": o["seen"][-1]} for o in w.fingerprint.observations()]
+        learned = [{"category": CATEGORIES[o["category"]][0], "text": o["text"], "times": len(set(o["seen"])),
+                    "last": o["last"] or ""} for o in w.fingerprint.observations()]
         return JSONResponse({
             "profile": read_profile(brain), "schema": form_schema(), "privacy": brain.privacy(), "saving": brain.saving() or "everything",
             "learned": sorted(learned, key=lambda o: o["last"], reverse=True),
@@ -371,17 +372,37 @@ def build_app(brain: Brain | None = None, sessions=None, allowed_origins: set[st
         """Download every note as a .zip: the user owns their memory and can take it anywhere."""
         if stale(request):
             return step_up()
-        brain = here(request).brain
-        def build() -> bytes:   # off the event loop
-            buffer = io.BytesIO()
-            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
-                for rel in brain._note_rels():   # skips hidden folders
+        w = here(request)
+        brain = w.brain
+        def build():   # off the event loop, into a temporary file instead of memory
+            out = tempfile.TemporaryFile()
+            with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+                for rel in brain._note_rels():   # every note; skips the trash and Thread's own files
                     z.write(brain.root / rel, Path("thread-memory") / rel)
-            return buffer.getvalue()
-        data = await run_in_threadpool(build)
+                if w.chats is not None:   # backed-up chats too, while they're still kept
+                    for chat in w.chats.export():
+                        z.writestr(f"thread-memory/chat-backups/{chat['key']}.md", as_markdown(chat))
+                settings = {"privacy": brain.privacy(), "saving": brain.saving(), "timezone": w.timezone_name(),
+                            "class_colors": w.class_colors()}
+                z.writestr("thread-memory/settings.json", json.dumps(settings, indent=1))
+            out.seek(0)
+            return out
+        handle = await run_in_threadpool(build)
+
+        async def chunks():
+            try:
+                while block := await run_in_threadpool(handle.read, 256 * 1024):
+                    yield block
+            finally:
+                handle.close()
         name = f"thread-memory-{date.today().isoformat()}.zip"
-        return Response(data, media_type="application/zip",
-                        headers={"content-disposition": f'attachment; filename="{name}"'})
+        return StreamingResponse(chunks(), media_type="application/zip",
+                                 headers={"content-disposition": f'attachment; filename="{name}"', **NO_STORE})
+
+    async def trash_empty(request: Request):
+        """Permanently delete everything in the trash (deleted notes and forgotten observations)."""
+        brain = here(request).brain
+        return await change(request, lambda b: {"deleted": brain.purge_trash(older_than_days=0)})
 
     # Google OAuth: connect, switch, disconnect.
     async def google_status(request: Request):
@@ -417,23 +438,32 @@ def build_app(brain: Brain | None = None, sessions=None, allowed_origins: set[st
             return JSONResponse({"error": "On a laptop, Canvas uses the Keychain (see the README)."}, status_code=400)
         if not from_thread_page(request):
             return JSONResponse({"error": "Changes are only accepted from the Thread page"}, status_code=403)
-        token = str((await request.json()).get("token", "")).strip()
+        body = await request.json()
+        token = str(body.get("token", "")).strip()
         if not token:
             return JSONResponse({"error": "Paste your Canvas access token first."}, status_code=400)
+        w = here(request)
         try:
-            await run_in_threadpool(CanvasClient(token).courses)   # validate before saving
+            from thread.canvas import canvas_base_url
+            base = (await run_in_threadpool(canvas_base_url, str(body["url"]))) if str(body.get("url") or "").strip() \
+                else w.canvas_url()
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        try:
+            await run_in_threadpool(CanvasClient(token, base_url=base).courses)   # validate before saving
         except CanvasAuthError:
             return JSONResponse({"error": "Canvas didn't accept that token. Make a new one and paste it again."},
                                 status_code=400)
         except Exception:
             return JSONResponse({"error": "Couldn't reach Canvas. Try again in a minute."}, status_code=502)
-        here(request).set_canvas_token(token)
-        return JSONResponse({"canvas": True})
+        if str(body.get("url") or "").strip():
+            w.set_canvas_url(base)
+        w.set_canvas_token(token)
+        return JSONResponse({"canvas": True, "canvas_url": base})
 
     async def due(request: Request):
         """Unsubmitted work due in the next 14 days. `class_key` matches the map's colour groups."""
         from datetime import datetime
-        from thread.brain import slugify
         from thread.canvas_feed import FeedError
         w = here(request)
         canvas = w.canvas()
@@ -529,6 +559,8 @@ def build_app(brain: Brain | None = None, sessions=None, allowed_origins: set[st
                              "has_key": sessions.store.has_backup_key(request.scope["thread.user"])})
 
     async def chat_one(request: Request):
+        if request.method == "DELETE":
+            return await change(request, lambda b: {"deleted": backups(request).delete(request.path_params["key"])})
         try:
             chat = backups(request).get(request.path_params["key"])
         except (FileNotFoundError, ValueError) as e:
@@ -542,14 +574,17 @@ def build_app(brain: Brain | None = None, sessions=None, allowed_origins: set[st
     async def backup_key(request: Request):
         if not online:
             return JSONResponse({"error": "Chat backup works on the online version of Thread."}, status_code=400)
+        if request.method == "DELETE":   # turning backup off needs no fresh sign-in: it only takes access away
+            return await change(request, lambda b: {"revoked": sessions.store.revoke_backup_key(request.scope["thread.user"])})
         if stale(request):
             return step_up()
         return await change(request, lambda b: {"key": sessions.store.new_backup_key(request.scope["thread.user"])})
 
     routes = [
         Route("/api/chats", chats_list),
-        Route("/api/chats/{key}", chat_one),
-        Route("/api/backup-key", backup_key, methods=["POST"]),
+        Route("/api/chats/{key}", chat_one, methods=["GET", "DELETE"]),
+        Route("/api/trash/empty", trash_empty, methods=["POST"]),
+        Route("/api/backup-key", backup_key, methods=["POST", "DELETE"]),
         Route("/api/profile", profile, methods=["GET", "PUT"]),
         Route("/api/privacy", privacy, methods=["POST"]),
         Route("/api/saving", saving, methods=["POST"]),
@@ -646,6 +681,8 @@ def build_app(brain: Brain | None = None, sessions=None, allowed_origins: set[st
         body = b"".join(chunks)
         try:
             saved = workspaces.get(user).chats.save(json.loads(body))
+        except QuotaError as e:
+            return JSONResponse({"error": str(e)}, status_code=413, headers=EXTENSION_CORS)
         except (ValueError, json.JSONDecodeError, AttributeError) as e:
             return JSONResponse({"error": str(e) or "Bad request"}, status_code=400, headers=EXTENSION_CORS)
         return JSONResponse(saved, headers=EXTENSION_CORS)

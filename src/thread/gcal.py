@@ -40,6 +40,9 @@ def calendar_label(cal_id: str) -> str:
     return cal_id
 
 
+MAX_PAGES = 20   # 5,000 events per calendar is far beyond any real two-week window
+
+
 class CalendarAuthError(Exception):
     """Not signed in yet, or the sign-in expired (Testing-mode apps expire after ~7 days)."""
 
@@ -142,20 +145,28 @@ class Calendar:
         now = datetime.now(timezone.utc)
         events, seen, missing = [], set(), []
         for cal_id in self.settings["read"]:
+            items, page = [], None
             try:
-                result = self.service.events().list(
-                    calendarId=cal_id,
-                    timeMin=now.isoformat(),
-                    timeMax=(now + timedelta(days=days)).isoformat(),
-                    singleEvents=True,   # expand recurring events
-                    orderBy="startTime",
-                ).execute()
+                for _ in range(MAX_PAGES):   # Google returns at most 250 events per page
+                    result = self.service.events().list(
+                        calendarId=cal_id,
+                        timeMin=now.isoformat(),
+                        timeMax=(now + timedelta(days=days)).isoformat(),
+                        singleEvents=True,   # expand recurring events
+                        orderBy="startTime",
+                        maxResults=250,
+                        **({"pageToken": page} if page else {}),
+                    ).execute()
+                    items += result.get("items", [])
+                    page = result.get("nextPageToken")
+                    if not page:
+                        break
             except HttpError as e:
                 if e.resp.status in (403, 404):
                     missing.append(cal_id)
                     continue
                 raise
-            for e in result.get("items", []):
+            for e in items:
                 start = e["start"].get("dateTime") or e["start"].get("date")
                 key = (e.get("summary"), start)   # same event on two calendars
                 if key in seen:

@@ -11,6 +11,9 @@ primary_region = "ewr"
   THREAD_PUBLIC_URL = "https://your-thread-app.fly.dev"
   THREAD_DATA_DIR = "/data"
   THREAD_CONFIG_DIR = "/data/config"
+  # Fly's proxy is the only way in, over a private network, so its forwarded headers are trusted.
+  # Don't copy this to a server that's reachable directly.
+  THREAD_TRUSTED_PROXIES = "*"
 
 [[mounts]]
   source = "thread_data"

@@ -103,9 +103,12 @@ def test_forgotten_stays_forgotten_even_if_imported_again(brain):
 def test_privacy_tool_and_instructions(brain):
     from thread.server import build_server
     assert "Privacy is STRICT" in build_server(brain).instructions
+    # An AI app can't loosen privacy (stored text could talk it into that); the user does it in Settings.
     result = str(asyncio.run(build_server(brain).call_tool("set_privacy", {"level": "light"})))
-    assert "Privacy set to light" in result
+    assert "only be loosened by the user" in result and brain.privacy() == "strict"
+    brain.set_privacy("light")   # what the Settings page does
     assert "Privacy is LIGHT" in build_server(brain).instructions
+    assert "Privacy set to strict" in str(asyncio.run(build_server(brain).call_tool("set_privacy", {"level": "strict"})))
     assert "must be one of" in str(asyncio.run(build_server(brain).call_tool("set_privacy", {"level": "medium"})))
 
 

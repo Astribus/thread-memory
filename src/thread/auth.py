@@ -10,23 +10,17 @@ rotating refresh token bound to one account.
 """
 
 
-import argparse
 import hashlib
-import hmac
 import json
-import os
-import re
 import secrets
 import time
 from html import escape
-from pathlib import Path
 
 import anyio
 from mcp.server.auth.provider import (
     AccessToken,
     AuthorizationCode,
     AuthorizationParams,
-    AuthorizeError,
     RefreshToken,
     TokenError,
     construct_redirect_uri,
@@ -179,6 +173,10 @@ class ThreadAuthProvider:
     async def login_page(self, request: Request) -> Response:
         """OAuth consent page: one tap with an existing session, otherwise email and password."""
         expired = "This sign-in link expired. Start again from your AI app."
+        now = time.time()
+        # Consent links expire after PENDING_TTL even when no newer sign-in has pruned the list.
+        self.pending = {k: v for k, v in self.pending.items() if now - v[0] < PENDING_TTL}
+        self.codes = {k: v for k, v in self.codes.items() if v.expires_at > now}
         if request.method == "GET":
             request_id = request.query_params.get("request", "")
             if request_id not in self.pending:

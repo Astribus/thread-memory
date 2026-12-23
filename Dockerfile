@@ -8,7 +8,8 @@ ENV UV_COMPILE_BYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 # Dependencies first for layer caching, then the app.
-COPY pyproject.toml uv.lock README.md ./
+# LICENSE is required by pyproject's license-files; the notices ship with the code they describe.
+COPY pyproject.toml uv.lock README.md LICENSE THIRD_PARTY_NOTICES.md ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --locked --no-dev

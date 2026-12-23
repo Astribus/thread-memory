@@ -46,6 +46,8 @@ class Workspace:
                  sealer: Sealer | None = None):
         """`canvas_token`: token file path (None = Keychain). `canvas`/`calendar` are injectable for tests."""
         self.brain = brain
+        if brain.tz is None:
+            brain.tz = self.timezone   # dates on notes and observations follow the user's own day
         self.fingerprint = Fingerprint(brain)
         self.google_token = google_token
         self.calendars = calendars
@@ -71,6 +73,8 @@ class Workspace:
         if not re.fullmatch(r"[0-9a-f]{16}", user_id):   # ids come from AuthStore; never treat input as a path
             raise ValueError("Bad account id")
         home = (root or data_dir()) / "users" / user_id
+        home.mkdir(parents=True, exist_ok=True)
+        home.chmod(0o700)   # one account's files are never readable by other users on the machine
         brain = Brain(home / "brain")
         return cls(brain, google_token=home / "google-token.json", calendars=home / "calendars.json",
                    canvas_token=home / "canvas-token", chats=home / "chats", settings=home / "settings.json",
@@ -194,7 +198,8 @@ class Workspace:
             return self._canvas
         token = self.canvas_token()
         if token:
-            return self._cached(CanvasClient(token), "token:" + token)
+            base = self.canvas_url()
+            return self._cached(CanvasClient(token, base_url=base), f"token:{base}:{token}")
         feed = self.canvas_feed()
         if feed:
             from thread.canvas_feed import FeedCanvas
@@ -210,6 +215,33 @@ class Workspace:
         """Delete saved Canvas answers (on connect or disconnect, so nothing lingers from an old connection)."""
         if self.canvas_cache_dir is not None:
             CachedCanvas(None, self.canvas_cache_dir, "").clear()
+
+    def canvas_url(self) -> str:
+        """This person's Canvas address: the one they set, else their calendar feed's, else the server default."""
+        from urllib.parse import urlparse
+        from thread.canvas import DEFAULT_BASE_URL
+        if self.canvas_token_file is not None:
+            try:
+                saved = (self.canvas_token_file.parent / "canvas-url").read_text().strip()
+                if saved:
+                    return saved
+            except FileNotFoundError:
+                pass
+        try:
+            feed = self.canvas_feed()
+        except Exception:
+            feed = None
+        if feed and urlparse(feed).hostname:
+            return f"https://{urlparse(feed).hostname}"
+        return DEFAULT_BASE_URL
+
+    def set_canvas_url(self, url: str) -> None:
+        if self.canvas_token_file is None:
+            raise ValueError("On a laptop, set THREAD_CANVAS_URL instead.")
+        path = self.canvas_token_file.parent / "canvas-url"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(url)
+        self.clear_canvas_cache()
 
     def canvas_feed(self) -> str | None:
         return read_secret(self.canvas_feed_file, self.sealer) if self.canvas_feed_file else None

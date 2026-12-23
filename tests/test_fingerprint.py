@@ -27,7 +27,7 @@ def test_learn_writes_a_visible_line_in_the_right_note(brain):
 def test_same_thing_again_counts_instead_of_duplicating(brain):
     fp(brain, "2026-09-20").learn("preferences", "Wants the blunt answer first, no sugar-coating", "prefers")
     msg = fp(brain).learn("preferences", "wants blunt answers first - no sugarcoating", "prefers", "chat (correction)")
-    assert "noted again (2 times)" in msg
+    assert "seen on 2 days" in msg
     obs = fp(brain).observations("preferences")
     assert len(obs) == 1 and obs[0]["seen"] == ["2026-09-20", "2026-10-02"]
 

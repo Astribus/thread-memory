@@ -10,8 +10,8 @@ from thread.brain import Brain
 from thread.canvas import CanvasClient
 from thread.server import build_server
 
-COURSES = [{"id": 5, "name": "Matrices and Linear Transformations", "course_code": "21241"},
-           {"id": 7, "name": "Concepts of Mathematics", "course_code": "21127"}]
+COURSES = [{"id": 5, "name": "Matrix Methods", "course_code": "82516"},
+           {"id": 7, "name": "Foundations of Logic", "course_code": "81403"}]
 ASSIGNMENTS = {5: [{"id": 51, "name": "Exam 2", "due_at": "2026-10-28T13:00:00Z", "points_possible": 100,
                     "submission_types": ["on_paper"], "description": "<p>Closed book. One <b>cheat sheet</b> allowed.</p>",
                     "rubric": [{"description": "Proofs", "points": 40, "long_description": "Full justification"}],
@@ -21,9 +21,9 @@ ASSIGNMENTS = {5: [{"id": 51, "name": "Exam 2", "due_at": "2026-10-28T13:00:00Z"
                     "submission": {"workflow_state": "submitted", "submitted_at": "2026-10-20T10:00:00Z"},
                     "html_url": "https://canvas.test/courses/5/assignments/52"}],
                7: []}
-PAGES = {5: [{"url": "exam-policy", "title": "Exam policy", "body": "<p>Bring your CMU ID. A cheat sheet is fine.</p>",
+PAGES = {5: [{"url": "exam-policy", "title": "Exam policy", "body": "<p>Bring your student ID. A cheat sheet is fine.</p>",
               "updated_at": "2026-10-01T12:00:00Z", "html_url": "https://canvas.test/courses/5/pages/exam-policy"}]}
-ANNOUNCEMENTS = [{"context_code": "course_7", "title": "Test 4 room change", "message": "<p>Test 4 is in DH 2210.</p>",
+ANNOUNCEMENTS = [{"context_code": "course_7", "title": "Test 4 room change", "message": "<p>Test 4 is in Room B204.</p>",
                   "posted_at": "2026-10-20T15:00:00Z", "html_url": "https://canvas.test/courses/7/discussion_topics/9"}]
 MODULES = {5: [{"name": "Week 9", "items": [{"title": "Lecture 18 slides", "type": "File", "html_url": "https://canvas.test/f/1"},
                                             {"title": "Exam 2", "type": "Assignment"}]}]}
@@ -73,33 +73,33 @@ def test_search_finds_matches_across_syllabus_pages_assignments_and_announcement
     assert "Exam 2" in out and "Exam policy" in out and "assignment" in out and "page" in out
     assert out.index("Exam") < out.index("Nothing") if "Nothing" in out else True
     room = call(server, "canvas_search", query="room change")
-    assert "Test 4 room change" in room and "announcement" in room and "Concepts of Mathematics" in room
+    assert "Test 4 room change" in room and "announcement" in room and "Foundations of Logic" in room
     assert "Nothing on Canvas" in call(server, "canvas_search", query="zebra")
 
 
 def test_assignment_details_with_rubric_due_date_and_submitted_state(tmp_path):
     server = build_server(Brain(tmp_path), fake_canvas())
-    out = call(server, "canvas_assignment", course="21-241", assignment="exam 2")
+    out = call(server, "canvas_assignment", course="82-516", assignment="exam 2")
     assert "Closed book" in out and "cheat sheet" in out and "Proofs (40 pts): Full justification" in out
     assert "Not submitted yet" in out and "Points: 100" in out and "on_paper" in out
-    assert "Already submitted" in call(server, "canvas_assignment", course="21241", assignment="52")
-    assert "No assignment" in call(server, "canvas_assignment", course="21241", assignment="lab 3")
-    assert "No class matches" in call(server, "canvas_assignment", course="15-122", assignment="x")
+    assert "Already submitted" in call(server, "canvas_assignment", course="82516", assignment="52")
+    assert "No assignment" in call(server, "canvas_assignment", course="82516", assignment="lab 3")
+    assert "No class matches" in call(server, "canvas_assignment", course="84-731", assignment="x")
 
 
 def test_pages_page_modules_and_announcements(tmp_path):
     server = build_server(Brain(tmp_path), fake_canvas())
-    assert "Exam policy (page: exam-policy)" in call(server, "canvas_pages", course="21-241")
-    page = call(server, "canvas_page", course="21-241", page="policy")
-    assert "Bring your CMU ID" in page and "exam-policy" in page
-    assert "Lecture 18 slides [File]" in call(server, "canvas_modules", course="21-241")
-    assert "DH 2210" in call(server, "canvas_announcements", course="")
-    assert "No announcements" in call(server, "canvas_announcements", course="21-241")
+    assert "Exam policy (page: exam-policy)" in call(server, "canvas_pages", course="82-516")
+    page = call(server, "canvas_page", course="82-516", page="policy")
+    assert "Bring your student ID" in page and "exam-policy" in page
+    assert "Lecture 18 slides [File]" in call(server, "canvas_modules", course="82-516")
+    assert "Room B204" in call(server, "canvas_announcements", course="")
+    assert "No announcements" in call(server, "canvas_announcements", course="82-516")
 
 
 def test_hidden_pages_and_bad_token_are_explained_not_crashes(tmp_path):
     hidden = build_server(Brain(tmp_path), fake_canvas(hide_pages=True))
-    assert "no pages you can see" in call(hidden, "canvas_pages", course="21-241")
+    assert "no pages you can see" in call(hidden, "canvas_pages", course="82-516")
     bad = build_server(Brain(tmp_path), fake_canvas(bad_token=True))
     assert "rejected" in call(bad, "canvas_search", query="exam").lower()
 
@@ -107,7 +107,7 @@ def test_hidden_pages_and_bad_token_are_explained_not_crashes(tmp_path):
 def test_feed_only_users_are_told_they_need_a_token(tmp_path):
     from thread.canvas_feed import FeedCanvas
     server = build_server(Brain(tmp_path), FeedCanvas("https://canvas.test/feeds/calendars/user_abc.ics"))
-    for tool, args in [("canvas_search", {"query": "exam"}), ("canvas_modules", {"course": "21241"})]:
+    for tool, args in [("canvas_search", {"query": "exam"}), ("canvas_modules", {"course": "82516"})]:
         out = call(server, tool, **args)
         assert "needs a Canvas access token" in out and "Advanced" in out
 
@@ -116,7 +116,7 @@ def test_no_canvas_tool_can_write(tmp_path):
     # every tool runs against a fake Canvas that fails the test on any non-GET request
     server = build_server(Brain(tmp_path), fake_canvas())
     for tool, args in [("canvas_search", {"query": "exam"}), ("canvas_announcements", {}),
-                       ("canvas_assignment", {"course": "21241", "assignment": "Exam 2"}),
-                       ("canvas_pages", {"course": "21241"}), ("canvas_page", {"course": "21241", "page": "exam-policy"}),
-                       ("canvas_modules", {"course": "21241"})]:
+                       ("canvas_assignment", {"course": "82516", "assignment": "Exam 2"}),
+                       ("canvas_pages", {"course": "82516"}), ("canvas_page", {"course": "82516", "page": "exam-policy"}),
+                       ("canvas_modules", {"course": "82516"})]:
         assert "must never" not in call(server, tool, **args)

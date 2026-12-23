@@ -1,22 +1,24 @@
 """Voice samples: the user's own messages, stored verbatim in `fingerprint/my-voice.md`.
 
 A style guide (length, casing, punctuation, slang) is derived from the samples and sent to the AI
-along with a few examples.
+along with a few examples. Each sample counts by its age (VOICE_HALF_LIFE_DAYS), in every statistic; a
+sample whose weight has fallen below CONTEXT_MIN_SCORE (three half-lives, about a year) stays in the note
+but no longer shapes the guide or appears in its examples. Only the newest VOICE_MAX_SAMPLES are stored.
 """
 
 import hashlib
 import json
 import re
-import statistics
 from datetime import date
 
 from difflib import SequenceMatcher
 
-from thread.brain import Brain
+from thread import lifecycle, secretscan
+from thread.brain import INTERNAL, Brain, parse_date
 
 TITLE = "My voice"
 FOLDER = "fingerprint"
-MAX_SAMPLES = 80
+MAX_SAMPLES = lifecycle.VOICE_MAX_SAMPLES
 VOICE_MIN = 10   # samples needed before the AI mirrors casing and slang
 LINE_RE = re.compile(r'^- "(?P<text>.+)" · (?P<date>\d{4}-\d{2}-\d{2})$')
 
@@ -58,7 +60,8 @@ def clean(text: str, privacy: str = "strict") -> str | None:
     words = text.split()
     if not 2 <= len(words) <= 45 or len(text) > 300:   # short messages are still voice
         return None
-    if text.startswith(("<", "/", "!", "```")) or "`" in text or "{" in text or SECRETS.search(text):
+    if (text.startswith(("<", "/", "!", "```")) or "`" in text or "{" in text or SECRETS.search(text)
+            or secretscan.find(text)):
         return None
     if privacy == "strict" and (SENSITIVE.search(text) or FULL_NAME.search(text)):
         return None
@@ -76,7 +79,7 @@ class Voice:
     # Forgotten samples stay forgotten on re-import; only their hashes are kept.
     @property
     def _forgotten_file(self):
-        return self.brain.root / ".thread" / "forgotten-voice.json"
+        return self.brain.root / INTERNAL / "forgotten-voice.json"
 
     def _forgotten(self) -> set[str]:
         try:
@@ -111,16 +114,21 @@ class Voice:
         text = self._usable(message)
         if text is None:
             return "Skipped (too short/long, code, a secret, previously forgotten, or private on strict privacy)."
-        samples = self.samples()
-        if any(s["text"] == text for s in samples):
-            return "Already saved."
-        samples.append({"text": text, "date": (when or date.today()).isoformat()})
-        samples = sorted(samples, key=lambda s: s["date"])[-MAX_SAMPLES:]   # keep the newest
-        self._write(samples)
+        with self.brain.lock():
+            samples = self.samples()
+            if any(s["text"] == text for s in samples):
+                return "Already saved."
+            samples.append({"text": text, "date": (when or self.brain.today()).isoformat()})
+            samples = sorted(samples, key=lambda s: s["date"])[-MAX_SAMPLES:]   # keep the newest
+            self._write(samples)
         return f"Saved to your voice ({len(samples)} examples)."
 
     def add_many(self, messages: list[tuple[str, str]]) -> int:
         """Bulk import (date, text) pairs, e.g. from past chats. Returns how many were kept."""
+        with self.brain.lock():
+            return self._add_many(messages)
+
+    def _add_many(self, messages: list[tuple[str, str]]) -> int:
         samples = self.samples()
         have = {s["text"] for s in samples}
         for day, message in messages:
@@ -134,40 +142,74 @@ class Voice:
         return len(samples)
 
     def forget(self, text: str) -> str:
-        samples = self.samples()
-        keep = [s for s in samples if text.lower() not in s["text"].lower()]
-        self._remember_forgotten([s["text"] for s in samples if s not in keep])
-        self._write(keep)
+        """Remove every sample containing `text` and keep it from being re-imported. The caller refreshes the
+        fingerprint summary, which quotes recent samples."""
+        with self.brain.lock():
+            samples = self.samples()
+            keep = [s for s in samples if text.lower() not in s["text"].lower()]
+            if len(keep) == len(samples):
+                return "Removed 0 example(s)."
+            self._remember_forgotten([s["text"] for s in samples if s not in keep])
+            self._write(keep)
         return f"Removed {len(samples) - len(keep)} example(s)."
 
     # ---------- style ----------
-    def style(self) -> dict:
-        texts = [s["text"] for s in self.samples()]
-        if not texts:
+    def relevant(self, today: date | None = None) -> list[dict]:
+        """Samples that still count, oldest first, each with its weight. An unreadable date counts as today."""
+        today = today or self.brain.today()
+        out = []
+        for s in self.samples():
+            weight = lifecycle.decay((today - (parse_date(s["date"]) or today)).days, lifecycle.VOICE_HALF_LIFE_DAYS)
+            if weight >= lifecycle.CONTEXT_MIN_SCORE:
+                out.append({**s, "weight": weight})
+        return out
+
+    def style(self, today: date | None = None) -> dict:
+        """Style stats where each sample counts by its age (VOICE_HALF_LIFE_DAYS): how someone writes now
+        matters more than how they wrote a year ago. Samples past the relevance threshold are left out."""
+        samples = self.relevant(today)
+        if not samples:
             return {}
-        lower = [t for t in texts]
-        joined = " ".join(lower).lower()
-        words = [len(t.split()) for t in texts]
+        texts = [s["text"] for s in samples]
+        weights = [s["weight"] for s in samples]
+        total = sum(weights) or 1.0
+
+        def share(flags) -> int:
+            return round(100 * sum(w for w, f in zip(weights, flags) if f) / total)
+
+        def weighted_median(values: list[int]) -> int:
+            ranked, half, run = sorted(zip(values, weights)), total / 2, 0.0
+            for value, weight in ranked:
+                run += weight
+                if run >= half:
+                    return value
+            return ranked[-1][0]
+
+        # Slang and apostrophes: a term needs at least two uses, ranked by how recently it was used.
         slang = []
         for term in CASUAL:
-            hits = len(re.findall(rf"\b{re.escape(term)}\b", joined))
-            if hits >= 2:
-                slang.append((hits, term))
-        no_apos, with_apos = len(NO_APOSTROPHE.findall(joined)), len(WITH_APOSTROPHE.findall(" ".join(texts)))
+            pattern = re.compile(rf"\b{re.escape(term)}\b")
+            hits = [len(pattern.findall(t.lower())) for t in texts]
+            if sum(hits) >= 2:
+                slang.append((sum(h * w for h, w in zip(hits, weights)), term))
+        no_apos = [len(NO_APOSTROPHE.findall(t.lower())) for t in texts]
+        with_apos = [len(WITH_APOSTROPHE.findall(t)) for t in texts]
+        no_w = sum(h * w for h, w in zip(no_apos, weights))
+        with_w = sum(h * w for h, w in zip(with_apos, weights))
         return {
             "count": len(texts),
-            "median_words": int(statistics.median(words)),
-            "lowercase_start": round(100 * sum(t[0].islower() for t in texts) / len(texts)),
-            "no_end_punct": round(100 * sum(t[-1].isalnum() for t in texts) / len(texts)),
-            "questions": round(100 * sum("?" in t for t in texts) / len(texts)),
-            "exclaims": round(100 * sum("!" in t for t in texts) / len(texts)),
-            "skips_apostrophes": no_apos > with_apos and no_apos >= 2,
-            "swears": round(100 * sum(any(w in t.lower().split() for w in SWEARS) for t in texts) / len(texts)),
+            "median_words": weighted_median([len(t.split()) for t in texts]),
+            "lowercase_start": share(t[0].islower() for t in texts),
+            "no_end_punct": share(t[-1].isalnum() for t in texts),
+            "questions": share("?" in t for t in texts),
+            "exclaims": share("!" in t for t in texts),
+            "skips_apostrophes": no_w > with_w and sum(no_apos) >= 2,
+            "swears": share(any(w in t.lower().split() for w in SWEARS) for t in texts),
             "slang": [t for _, t in sorted(slang, reverse=True)[:8]],
         }
 
-    def guide(self, examples: int = 6) -> str:
-        s = self.style()
+    def guide(self, examples: int = 6, today: date | None = None) -> str:
+        s = self.style(today)
         if not s:
             return ""
         lines = [f"- Usually short: about {s['median_words']} words per message"]
@@ -183,7 +225,7 @@ class Voice:
             lines.append(f"- Swears casually when hyped or frustrated (~{s['swears']}% of messages)")
         if s["exclaims"] < 10:
             lines.append("- Rarely uses exclamation marks")
-        recent = self.samples()[-examples:]
+        recent = self.relevant(today)[-examples:]   # the newest that still count
         lines.append("Examples of how they actually talk:")
         lines += [f'> "{x["text"]}"' for x in recent]
         return f"Learned from {s['count']} of their own messages.\n" + "\n".join(lines)

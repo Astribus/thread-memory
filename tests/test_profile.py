@@ -24,12 +24,12 @@ def test_new_profile_reads_as_an_empty_form(tmp_path):
 def test_form_round_trips_and_keeps_frontmatter(tmp_path):
     brain = Brain(tmp_path)
     brain.set_privacy("light")
-    write_profile(brain, {"about": {"name": "Jordan", "classes": "21-127, 21-241"}, "goals": ["Ship Thread", " "],
+    write_profile(brain, {"about": {"name": "Jordan", "classes": "81-403, 82-516"}, "goals": ["Finish a sample project", " "],
                           "style": {"length": "Short and direct", "tone": "made-up choice"},
                           "rules": ["Ask before adding calendar events"], "extra": "Learns from examples first"})
     p = read_profile(brain)
-    assert p["about"]["name"] == "Jordan" and p["about"]["classes"] == "21-127, 21-241"
-    assert p["goals"] == ["Ship Thread"]
+    assert p["about"]["name"] == "Jordan" and p["about"]["classes"] == "81-403, 82-516"
+    assert p["goals"] == ["Finish a sample project"]
     assert p["style"] == {"length": "Short and direct", "tone": "", "level": "", "feedback": ""}  # only real choices
     assert p["extra"] == "Learns from examples first"
     assert brain.privacy() == "light" and "tags: [profile]" in brain.profile()
@@ -124,10 +124,10 @@ def test_change_password_online(tmp_path):
 
 def test_old_profile_labels_migrate_cleanly(tmp_path):
     brain = Brain(tmp_path)
-    (tmp_path / "me.md").write_text("---\ntags: [profile]\n---\n\n# Who I am\n- Name: Jordan\n- School / year: CMU 2030\n"
+    (tmp_path / "me.md").write_text("---\ntags: [profile]\n---\n\n# Who I am\n- Name: Jordan\n- School / year: Example University 2032\n"
                                     "- Shoe size:\n- Favorite color: green\n")
     p = read_profile(brain)
-    assert p["about"]["school"] == "CMU 2030" and p["about"]["name"] == "Jordan"
+    assert p["about"]["school"] == "Example University 2032" and p["about"]["name"] == "Jordan"
     assert p["extra"] == "Favorite color: green"      # empty old labels vanish, real info is kept
 
 

@@ -1,6 +1,7 @@
 """Time zones: chosen at sign-up, stored in the profile, never silently replaced by the browser's zone."""
 
 import json
+from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -88,14 +89,15 @@ def test_editing_the_profile_changes_the_times_the_ai_reads(site):
     assert str(site.workspaces.get(uid).timezone()) == "Asia/Tokyo"
 
 
-def test_whats_due_follows_the_profile_zone(tmp_path):
+def test_whats_due_follows_the_profile_zone(tmp_path, monkeypatch):
+    monkeypatch.setattr("thread.server._now", lambda: datetime(2026, 9, 1, tzinfo=timezone.utc))   # before the fake Canvas due dates
     from thread.server import build_server
     items = [{"plannable_type": "assignment", "context_name": "Math", "course_id": 1,
               "plannable": {"title": "HW 5", "due_at": "2026-10-22T03:59:00Z"},
               "submissions": {"submitted": False}, "html_url": "/courses/1/assignments/5"}]
     def handler(request):
         if request.url.path.endswith("/courses"):
-            return httpx.Response(200, json=[{"id": 1, "name": "Math", "course_code": "21-127"}])
+            return httpx.Response(200, json=[{"id": 1, "name": "Math", "course_code": "81-403"}])
         return httpx.Response(200, json=items)
     canvas = CanvasClient("t", "https://canvas.test", transport=httpx.MockTransport(handler))
     w = Workspace(Brain(tmp_path / "brain"), canvas=canvas, settings=tmp_path / "settings.json")

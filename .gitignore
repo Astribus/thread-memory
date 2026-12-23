@@ -1,7 +1,48 @@
+# Python and tools
 .venv/
 __pycache__/
+*.pyc
 .pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Credentials: never commit
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
 client_secret*.json
 google-client.json
 google-token.json
+canvas-token
+canvas-feed
+auth.json
+accounts.json
+accounts.json.*
+
+# Personal memory and account data (a local run or a downloaded server backup)
+thread-brain/
+users/
+data/
+feedback/
+backups/
+*.tgz
+*.tar.gz
+thread-memory-*.zip
+.thread/
+.trash/
+
+# Local settings of coding tools
+.claude/
+.cursor/
+.aider*
+.codex/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store

@@ -64,8 +64,8 @@ ChatGPT and claude.ai connect to remote servers only. For those, [self-host the 
 - **Google Calendar.** Read upcoming events and add new ones the user asks for.
 - **Fingerprint and voice.** Short, visible notes about how the user works and writes, ranked by recency, so the
   AI can answer the way they like.
-- **Chat backup.** An optional Chrome extension keeps the last 10 days of ChatGPT/Claude chats, searchable from
-  the AI.
+- **Chat backup.** An optional Chrome extension keeps ChatGPT/Claude messages for 10 days from when Thread first
+  receives them, searchable from the AI. Temporary chats are skipped, and a chat you delete in Thread stays out.
 - **Accounts (online server).** Invite-only sign-up, OAuth 2.1 for AI apps, optional authenticator-app two-step sign-in.
 
 | Map on a phone (dark) | |
@@ -178,7 +178,10 @@ lists every setting.
   re-authentication before sensitive actions.
 - Strict CSP with per-response nonces, HSTS, CSRF checks on every form POST, an SSRF guard on outbound fetches,
   upload size caps.
-- Stored text returned to the AI is fenced and labelled as data, to blunt prompt injection.
+- Stored text returned to the AI is fenced with a random marker and labelled as data, to blunt prompt injection.
+- Saving mode and strict privacy are checked by the server, though it relies on the AI app saying when the user
+  asked for a save; text that looks like a credential is removed before saving (a pattern check, not a
+  guarantee). How long each kind of memory is kept and how it fades: [docs/MEMORY.md](docs/MEMORY.md).
 
 See [SECURITY.md](SECURITY.md) and [docs/SECURITY-threat-model.md](docs/SECURITY-threat-model.md).
 
@@ -188,7 +191,7 @@ See [SECURITY.md](SECURITY.md) and [docs/SECURITY-threat-model.md](docs/SECURITY
 uv run pytest -q
 ```
 
-About 280 tests cover the note store, the MCP tools, sign-in and OAuth flows, two-step sign-in, encryption,
+About 500 tests cover the note store, the MCP tools, sign-in and OAuth flows, two-step sign-in, encryption,
 Canvas and Calendar parsing (with fakes), the security fixes (one regression test each), and scale checks.
 
 ## Lessons learned

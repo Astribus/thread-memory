@@ -9,20 +9,20 @@ def brain(tmp_path):
 
 
 def test_tree_lists_folders_first_hides_hub_notes_and_starts_with_me(brain):
-    brain.remember("Exam 1 weak spots", "x", folder="classes/36200 Reasoning with Data")
+    brain.remember("Exam 1 weak spots", "x", folder="classes/83624 Applied Probability")
     tree = brain.tree_data()
     assert tree["children"][0] == {"type": "note", "id": "me", "name": "Me"}
     classes = tree["children"][1]
     assert classes["type"] == "folder" and classes["path"] == "classes"
     course = classes["children"][0]
-    assert course["name"] == "36200 Reasoning with Data"
+    assert course["name"] == "83624 Applied Probability"
     assert [c["name"] for c in course["children"]] == ["Exam 1 weak spots"]  # hub not listed
 
 
 def test_create_nested_folders_and_a_note_inside(brain):
     projects = brain.create_folder("", "Projects")
     thread = brain.create_folder(projects, "Thread App")
-    note = brain.create_note(thread, "Launch plan", "Talk to 10 students")
+    note = brain.create_note(thread, "Launch plan", "Review three sample reports")
     assert note == "projects/thread-app/launch-plan"
     edges = {(e["source"], e["target"]) for e in brain.graph()["edges"]}
     assert (note, "projects/thread-app/thread-app") in edges

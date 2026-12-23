@@ -135,11 +135,11 @@ def test_name_and_school_guesses_are_careful():
 # ---- Canvas from the Calendar Feed link (no token) ----
 FEED = "\r\n".join([
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Instructure//Canvas",
-    "BEGIN:VEVENT", "UID:event-assignment-101", "DTSTART:{soon}", "SUMMARY:Homework 7 [21127 Concepts of Mathemat",
-    " ics]", "URL:https://canvas.cmu.edu/courses/1/assignments/101", "END:VEVENT",
-    "BEGIN:VEVENT", "UID:event-assignment-102", "DTSTART;VALUE=DATE:{day}", "SUMMARY:Exam 2 [21241 Matrices]",
+    "BEGIN:VEVENT", "UID:event-assignment-101", "DTSTART:{soon}", "SUMMARY:Homework 7 [81403 Foundations of Log",
+    " ic]", "URL:https://canvas.cmu.edu/courses/1/assignments/101", "END:VEVENT",
+    "BEGIN:VEVENT", "UID:event-assignment-102", "DTSTART;VALUE=DATE:{day}", "SUMMARY:Exam 2 [82516 Matrices]",
     "URL:https://canvas.cmu.edu/courses/2/assignments/102", "END:VEVENT",
-    "BEGIN:VEVENT", "UID:event-assignment-103", "DTSTART:20200101T120000Z", "SUMMARY:Old quiz [21241 Matrices]",
+    "BEGIN:VEVENT", "UID:event-assignment-103", "DTSTART:20200101T120000Z", "SUMMARY:Old quiz [82516 Matrices]",
     "END:VEVENT",
     "END:VCALENDAR", ""])
 
@@ -160,8 +160,8 @@ def test_feed_gives_deadlines_by_class_without_a_token():
     canvas = FeedCanvas("https://canvas.cmu.edu/feeds/calendars/user_abc.ics", transport=fake_feed())
     items = canvas.upcoming(14)
     assert [i["title"] for i in items] == ["Homework 7", "Exam 2"]          # folded line joined, old one dropped
-    assert items[0]["course"] == "21127 Concepts of Mathematics" and items[1]["type"] == "assignment"
-    assert set(canvas.course_labels().values()) == {"21127 Concepts of Mathematics", "21241 Matrices"}
+    assert items[0]["course"] == "81403 Foundations of Logic" and items[1]["type"] == "assignment"
+    assert set(canvas.course_labels().values()) == {"81403 Foundations of Logic", "82516 Matrices"}
 
 
 def test_feed_link_must_be_a_real_canvas_feed():
@@ -181,7 +181,7 @@ def test_whats_due_from_feed_says_what_it_cant_see(tmp_path):
     canvas = FeedCanvas("https://canvas.cmu.edu/feeds/calendars/user_abc.ics", transport=fake_feed())
     out = str(asyncio.run(build_server(Brain(tmp_path), canvas).call_tool("whats_due", {"days": 14})))
     assert "Homework 7" in out and "Exam 2" in out and "calendar feed" in out and "Advanced" in out
-    syl = str(asyncio.run(build_server(Brain(tmp_path), canvas).call_tool("read_syllabus", {"course": "21127"})))
+    syl = str(asyncio.run(build_server(Brain(tmp_path), canvas).call_tool("read_syllabus", {"course": "81403"})))
     assert "access token" in syl
 
 
@@ -239,8 +239,8 @@ def test_home_week_and_class_colours(tmp_path, monkeypatch):
     c.post("/api/canvas-feed", json={"url": "https://canvas.cmu.edu/feeds/calendars/user_abc.ics"}, headers=H)
     due = c.get("/api/due").json()
     assert [i["title"] for i in due["items"]] == ["Homework 7", "Exam 2"] and due["source"] == "feed"
-    assert due["items"][0]["class_key"] == "21127-concepts-of-mathematics" and due["items"][0]["time"]
-    assert c.post("/api/class-colors", json={"key": "21127-concepts-of-mathematics", "index": 3}, headers=H).json() == {
-        "21127-concepts-of-mathematics": 3}
+    assert due["items"][0]["class_key"] == "81403-foundations-of-logic" and due["items"][0]["time"]
+    assert c.post("/api/class-colors", json={"key": "81403-foundations-of-logic", "index": 3}, headers=H).json() == {
+        "81403-foundations-of-logic": 3}
     assert c.post("/api/class-colors", json={"key": "../x", "index": 1}, headers=H).status_code == 400
     assert c.post("/api/class-colors", json={"key": "a", "index": 1}, headers={"origin": "https://evil.example"}).status_code == 403
